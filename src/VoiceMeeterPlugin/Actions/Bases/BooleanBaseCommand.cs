@@ -15,6 +15,8 @@
 
     public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
     {
+        private const Int32 SINGLE_ACTION_MARKER = Int32.MaxValue;
+
         private enum VMStates
         {
             Off,
@@ -109,7 +111,7 @@
         }
 
         private static String GetActionParameterName(Int32 stripNumber, String cmd, Int32? specialNumber = null) =>
-            specialNumber == null ? $"VM-Strip{stripNumber}-{cmd}2147483647" : $"VM-Strip{stripNumber}-{cmd}{specialNumber.Value}";
+            specialNumber == null ? $"VM-Strip{stripNumber}-{cmd}{SINGLE_ACTION_MARKER}" : $"VM-Strip{stripNumber}-{cmd}{specialNumber.Value}";
 
 
         private void GetNewSettings()
@@ -259,7 +261,7 @@
                 actionIndex = -1;
             }
 
-            if (second != 2147483647)
+            if (second != SINGLE_ACTION_MARKER)
             {
                 mainIndex = first;
                 action = second;
