@@ -1,4 +1,4 @@
-﻿namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
+namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 {
     using System.Reactive.Linq;
     using System.Reactive.Subjects;
