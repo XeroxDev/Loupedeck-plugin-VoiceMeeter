@@ -154,14 +154,7 @@
             }
 
             var newVal = this.Actions[index].Value + diff;
-            if (newVal < this.MinValue)
-            {
-                newVal = this.MinValue;
-            }
-            else if (newVal > this.MaxValue)
-            {
-                newVal = this.MaxValue;
-            }
+            newVal = Math.Clamp(newVal, this.MinValue, this.MaxValue);
 
 
             Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}",
