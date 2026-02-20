@@ -8,7 +8,7 @@
         private Action Action { get; } = action;
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
-            => DrawingHelper.DrawDefaultImage(actionName, "", ColorHelper.Inactive);
+            => DrawingHelper.DrawDefaultImage(this.DisplayName, "", ColorHelper.Inactive);
 
         protected override void RunCommand(String actionParameter) => this.Action();
     }
