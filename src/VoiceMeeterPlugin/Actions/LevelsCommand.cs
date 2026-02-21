@@ -43,30 +43,61 @@ public class LevelsCommand : ActionEditorCommand
     public LevelsCommand()
     {
         this.DisplayName = "Level Display";
-        this.Description = "Displays specific Levels";
+        this.Description = "Displays audio level meters for VoiceMeeter channels";
 
         this.ActionEditor.AddControlEx(
-            new ActionEditorTextbox("name", "Display Name", "Name displayed on the device itself").SetRequired()
+            new ActionEditorTextbox("name", "Display Name", "Label shown on device (e.g., 'Mic', 'Desktop Audio')")
+                .SetRequired()
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorSlider("channel_number", "Channel Number", "The Channel Number to display").SetRequired().SetValues(0, 100, 0, 1)
+            new ActionEditorListbox("channel_preset", "Channel Preset", "Select a predefined channel or use custom")
+                .SetRequired()
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorListbox("channel_type", "Channel Type", "The Channel Type to display").SetRequired()
+            new ActionEditorSlider("channel_number", "Custom Channel Number", "Manual channel number (0-99, only if 'Custom' preset selected)")
+                .SetValues(0, 99, 0, 1)
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorTextbox("bgcolor", "Background Color", "The color it should use in hex (#rrggbb example: #FF0000 = red)").SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+            new ActionEditorListbox("channel_type", "Level Type", "Which stage of audio processing to monitor")
+                .SetRequired()
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorTextbox("fgcolor", "Foreground Color", "The color it should use in hex (#rrggbb example: #FF0000 = red)").SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+            new ActionEditorTextbox("bgcolor", "Background Color (Optional)", "Hex color for background (e.g., #FF0000 for red)")
+                .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+        );
+        this.ActionEditor.AddControlEx(
+            new ActionEditorTextbox("fgcolor", "Foreground Color (Optional)", "Hex color for level bar (e.g., #00FF00 for green)")
+                .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
         );
 
         this.ActionEditor.ListboxItemsRequested += (_, e) =>
         {
-            // iterate over LevelType enum values and add them (their name) to the listbox
-            foreach (var value in Enum.GetValues(typeof(LevelType)))
+            if (e.ControlName == "channel_preset")
             {
-                e.Items.Add(new ActionEditorListboxItem("channel_type_" + value, value.ToString(), ""));
+                e.Items.Add(new ActionEditorListboxItem("preset_custom", "Custom (use slider below)", "Manually specify channel number"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip1_left", "Strip 1 - Left", "Hardware Input 1 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip1_right", "Strip 1 - Right", "Hardware Input 1 Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip2_left", "Strip 2 - Left", "Hardware Input 2 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip2_right", "Strip 2 - Right", "Hardware Input 2 Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip3_left", "Strip 3 - Left", "Hardware Input 3 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_strip3_right", "Strip 3 - Right", "Hardware Input 3 Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_vaio_left", "VAIO - Left", "Virtual Input Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_vaio_right", "VAIO - Right", "Virtual Input Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_aux_left", "AUX - Left", "Virtual Input AUX Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_aux_right", "AUX - Right", "Virtual Input AUX Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a1_left", "Bus A1 - Left", "Output A1 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a1_right", "Bus A1 - Right", "Output A1 Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a2_left", "Bus A2 - Left", "Output A2 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a2_right", "Bus A2 - Right", "Output A2 Right"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a3_left", "Bus A3 - Left", "Output A3 Left"));
+                e.Items.Add(new ActionEditorListboxItem("preset_a3_right", "Bus A3 - Right", "Output A3 Right"));
+            }
+            else if (e.ControlName == "channel_type")
+            {
+                e.Items.Add(new ActionEditorListboxItem("type_PreFaderInput", "Pre-Fader Input", "Level before volume fader"));
+                e.Items.Add(new ActionEditorListboxItem("type_PostFaderInput", "Post-Fader Input", "Level after volume fader"));
+                e.Items.Add(new ActionEditorListboxItem("type_PostMuteInput", "Post-Mute Input", "Level after mute button"));
+                e.Items.Add(new ActionEditorListboxItem("type_Output", "Output", "Final output level"));
             }
         };
 
@@ -175,13 +206,34 @@ public class LevelsCommand : ActionEditorCommand
     private static Tuple<String, Levels.Channel, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)
     {
         actionParameters.TryGetString("name", out var name);
-        actionParameters.TryGetInt32("channel_number", out var channelNumber);
+        actionParameters.TryGetString("channel_preset", out var preset);
+        actionParameters.TryGetInt32("channel_number", out var customChannelNumber);
         actionParameters.TryGetString("channel_type", out var channelType);
         actionParameters.TryGetString("bgcolor", out var bgColor);
         actionParameters.TryGetString("fgcolor", out var fgColor);
 
-        // for the channel type, we first have to remove the prefix
-        var type = channelType.Replace("channel_type_", "");
+        var channelNumber = preset switch
+        {
+            "preset_strip1_left" => InputChannel.Strip1Left,
+            "preset_strip1_right" => InputChannel.Strip1Right,
+            "preset_strip2_left" => InputChannel.Strip2Left,
+            "preset_strip2_right" => InputChannel.Strip2Right,
+            "preset_strip3_left" => InputChannel.Strip3Left,
+            "preset_strip3_right" => InputChannel.Strip3Right,
+            "preset_vaio_left" => InputChannel.VaioLeft,
+            "preset_vaio_right" => InputChannel.VaioRight,
+            "preset_aux_left" => InputChannel.AuxLeft,
+            "preset_aux_right" => InputChannel.AuxRight,
+            "preset_a1_left" => OutputChannel.A1Left,
+            "preset_a1_right" => OutputChannel.A1Right,
+            "preset_a2_left" => OutputChannel.A2Left,
+            "preset_a2_right" => OutputChannel.A2Right,
+            "preset_a3_left" => OutputChannel.A3Left,
+            "preset_a3_right" => OutputChannel.A3Right,
+            _ => customChannelNumber
+        };
+
+        var type = channelType.Replace("type_", "");
         if (!Enum.TryParse<LevelType>(type, out var levelType))
         {
             return null;

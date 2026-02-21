@@ -355,7 +355,7 @@ name: VoiceMeeter
 displayName: VoiceMeeter
 description: Control your VoiceMeeter audio mixer
 pluginFileName: VoiceMeeterPlugin.dll
-version: 4.2.2
+version: 4.3.0
 author: XeroxDev
 copyright: Copyright © 2022-2024 Dominic Ris
 pluginFolderWin: .
