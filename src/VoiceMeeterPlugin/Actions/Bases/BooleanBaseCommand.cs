@@ -252,6 +252,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         {
             var splitted = actionParameter.Replace("VM-Strip", "").Replace(this.Command, "").Split('-');
 
+            if (splitted.Length < 2)
+            {
+                mainIndex = -1;
+                action = -1;
+                actionIndex = -1;
+                return;
+            }
+
             var firstSplitTruthy = Int32.TryParse(splitted[0], out var first);
             var secondSplitTruthy = Int32.TryParse(splitted[1], out var second);
             if (!firstSplitTruthy || !secondSplitTruthy)
@@ -259,6 +267,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 mainIndex = -1;
                 action = -1;
                 actionIndex = -1;
+                return;
             }
 
             if (second != SINGLE_ACTION_MARKER)
