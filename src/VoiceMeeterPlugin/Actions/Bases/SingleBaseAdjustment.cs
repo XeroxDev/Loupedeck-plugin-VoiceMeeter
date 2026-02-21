@@ -52,16 +52,34 @@
             this.Actions = new AdjustmentItem[stripCount];
             for (var hi = 0; hi < stripCount; hi++)
             {
-                var name = Remote.GetTextParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{hi + this.Offset}].Label");
-                var groupName = String.IsNullOrEmpty(name) ? this.IsStrip ? "Strip" : "Bus" : name;
+                var groupName = this.GetGroupName(hi);
+                var actionName = this.GetActionName(hi);
                 this.AddParameter(
                     GetActionParameterName(hi, cmd),
                     this.DisplayName,
-                    $"{groupName} ({hi + 1 + this.Offset})"
+                    $"{groupName} > {actionName}"
                 );
             }
 
             this.GetNewSettings();
+        }
+
+        private String GetGroupName(Int32 index)
+        {
+            if (this.IsStrip)
+            {
+                var hwCount = VoiceMeeterHelper.GetHardwareInputCount();
+                return index < hwCount 
+                    ? $"Hardware Input #{index + 1}" 
+                    : $"Virtual Input #{index + 1 - hwCount}";
+            }
+            return $"Bus {(char)('A' + index)}";
+        }
+
+        private String GetActionName(Int32 index)
+        {
+            var label = Remote.GetTextParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].Label");
+            return String.IsNullOrEmpty(label) ? this.GetGroupName(index) : label;
         }
 
         private async Task<Boolean> WaitForConnection()
