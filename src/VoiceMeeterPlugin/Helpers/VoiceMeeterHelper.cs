@@ -4,54 +4,13 @@
 
     public static class VoiceMeeterHelper
     {
-        public static Int32 GetHardwareInputCount()
-        {
-            var version = Remote.Version;
-            return version switch
-            {
-                RunVoicemeeterParam.VoicemeeterPotato => 5,
-                _ => 3
-            };
-        }
+        private static VoiceMeeterConfiguration _config;
+        public static VoiceMeeterConfiguration Config => _config ??= VoiceMeeterConfiguration.FromVersion(Remote.Version);
 
-        public static Int32 GetVirtualInputCount()
-        {
-            var version = Remote.Version;
-            return version switch
-            {
-                RunVoicemeeterParam.VoicemeeterPotato => 3,
-                _ => 2
-            };
-        }
-
-        public static Int32 GetMasterSectionCount()
-        {
-            var version = Remote.Version;
-            return version switch
-            {
-                RunVoicemeeterParam.VoicemeeterPotato => 8,
-                _ => 5
-            };
-        }
-
-        public static Int32 GetStripACount()
-        {
-            var version = Remote.Version;
-            return version switch
-            {
-                RunVoicemeeterParam.VoicemeeterPotato => 5,
-                _ => 3
-            };
-        }
-
-        public static Int32 GetStripBCount()
-        {
-            var version = Remote.Version;
-            return version switch
-            {
-                RunVoicemeeterParam.VoicemeeterPotato => 3,
-                _ => 2
-            };
-        }
+        public static Int32 GetHardwareInputCount() => Config.HardwareInputCount;
+        public static Int32 GetVirtualInputCount() => Config.VirtualInputCount;
+        public static Int32 GetMasterSectionCount() => Config.MasterSectionCount;
+        public static Int32 GetStripACount() => Config.StripACount;
+        public static Int32 GetStripBCount() => Config.StripBCount;
     }
 }
