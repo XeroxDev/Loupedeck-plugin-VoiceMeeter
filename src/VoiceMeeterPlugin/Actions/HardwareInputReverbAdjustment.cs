@@ -8,11 +8,11 @@
 
     public class HardwareInputReverbAdjustment : SingleBaseAdjustment
     {
-        public HardwareInputReverbAdjustment() : base(true, true, true)
+        public HardwareInputReverbAdjustment() : base(true, true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

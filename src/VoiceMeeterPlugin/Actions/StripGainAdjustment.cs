@@ -6,7 +6,7 @@
 
     public class StripGainAdjustment : SingleBaseAdjustment
     {
-        public StripGainAdjustment() : base(true, true, true, -60, 12) =>
+        public StripGainAdjustment() : base(true, true, -60, 12) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Gain",

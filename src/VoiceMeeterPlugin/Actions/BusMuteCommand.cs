@@ -6,7 +6,7 @@
 
     public class BusMuteCommand : BooleanBaseCommand
     {
-        public BusMuteCommand() : base(true, false, ColorHelper.Danger) =>
+        public BusMuteCommand() : base(false, ColorHelper.Danger) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Mute",

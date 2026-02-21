@@ -6,7 +6,7 @@
 
     public class StripSoloCommand : BooleanBaseCommand
     {
-        public StripSoloCommand() : base(true, true) =>
+        public StripSoloCommand() : base(true) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Solo",

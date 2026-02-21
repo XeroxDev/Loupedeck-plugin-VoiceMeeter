@@ -8,11 +8,11 @@
 
     public class HardwareInputDelayAdjustment : SingleBaseAdjustment
     {
-        public HardwareInputDelayAdjustment() : base(true, true, true)
+        public HardwareInputDelayAdjustment() : base(true, true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

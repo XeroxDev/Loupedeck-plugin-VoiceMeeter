@@ -6,7 +6,7 @@
 
     public class StripACommand : BooleanBaseCommand
     {
-        public StripACommand() : base(true, true) =>
+        public StripACommand() : base(true) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "A",

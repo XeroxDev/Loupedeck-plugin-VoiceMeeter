@@ -8,11 +8,11 @@
 
     public class HardwareInputFx1Adjustment : SingleBaseAdjustment
     {
-        public HardwareInputFx1Adjustment() : base(true, true, true)
+        public HardwareInputFx1Adjustment() : base(true, true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 
@@ -26,11 +26,11 @@
 
     public class HardwareInputFx2Adjustment : SingleBaseAdjustment
     {
-        public HardwareInputFx2Adjustment() : base(true, true, true)
+        public HardwareInputFx2Adjustment() : base(true, true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

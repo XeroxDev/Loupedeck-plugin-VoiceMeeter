@@ -8,11 +8,11 @@
 
     public class HardwareInputPostDelayCommand : BooleanBaseCommand
     {
-        public HardwareInputPostDelayCommand() : base(true, true)
+        public HardwareInputPostDelayCommand() : base(true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

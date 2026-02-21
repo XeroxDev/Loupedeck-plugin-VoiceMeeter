@@ -6,7 +6,7 @@
 
     public class StripPanXAdjustment : SingleBaseAdjustment
     {
-        public StripPanXAdjustment() : base(true, true, true, -5, 5, 10) =>
+        public StripPanXAdjustment() : base(true, true, -5, 5, 10) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Pan_x",
@@ -16,7 +16,7 @@
 
     public class HardwareInputPanYAdjustment : SingleBaseAdjustment
     {
-        public HardwareInputPanYAdjustment() : base(true, true, true, 0, 10, 10) =>
+        public HardwareInputPanYAdjustment() : base(true, true, 0, 10, 10) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount(),
                 "Pan_y",
@@ -26,7 +26,7 @@
 
     public class VirtualInputPanYAdjustment : SingleBaseAdjustment
     {
-        public VirtualInputPanYAdjustment() : base(true, true, true, -5, 5, 10) =>
+        public VirtualInputPanYAdjustment() : base(true, true, -5, 5, 10) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetVirtualInputCount(),
                 "Pan_y",

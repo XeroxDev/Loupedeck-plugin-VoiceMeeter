@@ -6,7 +6,7 @@
 
     public class BusMonoCommand : BooleanBaseCommand
     {
-        public BusMonoCommand() : base(true, false) =>
+        public BusMonoCommand() : base(false) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Mono",

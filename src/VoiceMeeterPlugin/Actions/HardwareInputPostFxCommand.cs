@@ -8,11 +8,11 @@
 
     public class HardwareInputPostFx1Command : BooleanBaseCommand
     {
-        public HardwareInputPostFx1Command() : base(true, true)
+        public HardwareInputPostFx1Command() : base(true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 
@@ -26,11 +26,11 @@
 
     public class HardwareInputPostFx2Command : BooleanBaseCommand
     {
-        public HardwareInputPostFx2Command() : base(true, true)
+        public HardwareInputPostFx2Command() : base(true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

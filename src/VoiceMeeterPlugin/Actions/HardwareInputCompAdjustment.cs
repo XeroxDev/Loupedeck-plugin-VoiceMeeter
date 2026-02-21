@@ -6,7 +6,7 @@
 
     public class HardwareInputCompAdjustment : SingleBaseAdjustment
     {
-        public HardwareInputCompAdjustment() : base(true, true, true) =>
+        public HardwareInputCompAdjustment() : base(true, true) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount(),
                 "Comp",

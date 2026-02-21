@@ -6,7 +6,7 @@
 
     public class HardwareInputMonoCommand : BooleanBaseCommand
     {
-        public HardwareInputMonoCommand() : base(true, true) =>
+        public HardwareInputMonoCommand() : base(true) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount(),
                 "Mono",

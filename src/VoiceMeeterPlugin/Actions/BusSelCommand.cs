@@ -28,7 +28,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions
 
     public class BusSelCommand : BooleanBaseCommand
     {
-        public BusSelCommand() : base(true, false, ColorHelper.SelActive) =>
+        public BusSelCommand() : base(false, ColorHelper.SelActive) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "Sel",

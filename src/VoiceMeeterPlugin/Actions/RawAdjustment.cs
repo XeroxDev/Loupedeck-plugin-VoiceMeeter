@@ -36,7 +36,7 @@ using Services;
 
 using SkiaSharp;
 
-public class RawAdjustment : ActionEditorAdjustment
+public class RawAdjustment : ActionEditorAdjustment, IDisposable
 {
     private VoiceMeeterService VmService { get; }
     private Subject<Boolean> OnDestroy { get; } = new();
@@ -84,7 +84,14 @@ public class RawAdjustment : ActionEditorAdjustment
     protected override Boolean OnUnload()
     {
         this.OnDestroy.OnNext(true);
+        this.Dispose();
         return base.OnUnload();
+    }
+
+    public void Dispose()
+    {
+        this.OnDestroy?.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     protected override BitmapImage GetCommandImage(ActionEditorActionParameters actionParameters, Int32 imageWidth, Int32 imageHeight) =>

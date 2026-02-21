@@ -13,7 +13,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 
     using SkiaSharp;
 
-    public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
+    public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand, IDisposable
     {
         private const Int32 SINGLE_ACTION_MARKER = Int32.MaxValue;
 
@@ -28,29 +28,23 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         private Boolean IsMultiAction { get; set; }
         private String Command { get; set; }
         private Subject<Boolean> OnDestroy { get; } = new();
-        public Boolean IsRealClass { get; set; }
         private Boolean IsStrip { get; }
         private Int32 Offset { get; set; }
         private SKColor ActiveColor { get; }
         private SKColor InactiveColor { get; }
         protected Boolean Loaded { get; set; }
+        protected new Boolean IsEnabled { get; set; } = true;
 
-        public BooleanBaseCommand(Boolean isRealClass, Boolean isStrip, SKColor? activeColor = null, SKColor? inactiveColor = null)
+        public BooleanBaseCommand(Boolean isStrip, SKColor? activeColor = null, SKColor? inactiveColor = null)
         {
             foreach (var state in Enum.GetValues(typeof(VMStates)))
             {
                 this.AddState(state.ToString(), $"If the action is {state}");
             }
 
-            this.IsRealClass = isRealClass;
             this.IsStrip = isStrip;
             this.ActiveColor = activeColor ?? ColorHelper.Active;
             this.InactiveColor = inactiveColor ?? ColorHelper.Inactive;
-            if (!this.IsRealClass)
-            {
-                return;
-            }
-
             this.VmService = VoiceMeeterService.Instance;
         }
 
@@ -161,32 +155,31 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         protected override Boolean OnLoad()
         {
             this.Loaded = true;
-            if (!this.IsRealClass)
+            if (this.IsEnabled)
             {
-                return base.OnLoad();
+                this.VmService.Parameters
+                    .TakeUntil(this.OnDestroy)
+                    .Subscribe(_ => this.GetNewSettings());
             }
-
-            this.VmService.Parameters
-                .TakeUntil(this.OnDestroy)
-                .Subscribe(_ => this.GetNewSettings());
-
             return base.OnLoad();
         }
 
         protected override Boolean OnUnload()
         {
-            if (!this.IsRealClass)
-            {
-                return base.OnLoad();
-            }
-
             this.OnDestroy.OnNext(true);
+            this.Dispose();
             return base.OnUnload();
+        }
+
+        public void Dispose()
+        {
+            this.OnDestroy?.Dispose();
+            GC.SuppressFinalize(this);
         }
 
         protected override void RunCommand(String actionParameter)
         {
-            if (!this.IsRealClass)
+            if (!this.IsEnabled)
             {
                 return;
             }
@@ -211,18 +204,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         }
 
         protected override String GetCommandDisplayName(String actionParameter, Int32 state, PluginImageSize imageSize)
-        {
-            if (!this.IsRealClass || actionParameter == null)
-            {
-                return null;
-            }
-
-            return $"{this.DisplayName}\n{(VMStates.On.CompareInt(state) ? "On" : "Off")}";
-        }
+            => !this.IsEnabled || actionParameter == null ? null : $"{this.DisplayName}\n{(VMStates.On.CompareInt(state) ? "On" : "Off")}";
 
         protected override BitmapImage GetCommandImage(String actionParameter, Int32 state, PluginImageSize imageSize)
         {
-            if (!this.IsRealClass)
+            if (!this.IsEnabled)
             {
                 return null;
             }

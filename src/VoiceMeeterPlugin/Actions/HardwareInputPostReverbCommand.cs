@@ -8,11 +8,11 @@
 
     public class HardwareInputPostReverbCommand : BooleanBaseCommand
     {
-        public HardwareInputPostReverbCommand() : base(true, true)
+        public HardwareInputPostReverbCommand() : base(true)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {
-                this.IsRealClass = false;
+                this.IsEnabled = false;
                 return;
             }
 

@@ -6,7 +6,7 @@
 
     public class HardwareInputGateAdjustment : SingleBaseAdjustment
     {
-        public HardwareInputGateAdjustment() : base(true, true, true) =>
+        public HardwareInputGateAdjustment() : base(true, true) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount(),
                 "Gate",

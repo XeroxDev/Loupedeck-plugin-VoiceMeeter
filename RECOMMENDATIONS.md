@@ -4,14 +4,14 @@
 
 This document provides comprehensive refactoring recommendations for the Loupedeck VoiceMeeter plugin. Analysis reveals opportunities for improved code quality, dynamic functionality, and better integration with VoiceMeeter's capabilities.
 
-**Last Updated:** Version 4.1.3  
-**Implementation Status:** 6 of 14 recommendations complete (43%)
+**Last Updated:** Version 4.1.4  
+**Implementation Status:** 7 of 14 recommendations complete (50%)
 
 ---
 
 ## Implementation Status
 
-### ✅ Completed Recommendations (6/14)
+### ✅ Completed Recommendations (7/14)
 
 | # | Recommendation | Version | Commit | Status |
 |---|----------------|---------|--------|--------|
@@ -21,12 +21,12 @@ This document provides comprehensive refactoring recommendations for the Loupede
 | 4 | Remove BOM characters | 4.1.2 | 69d55c7 | ✅ Complete |
 | 5 | Fix CS9107 warning | 4.1.3 | 45fe7b9 | ✅ Complete |
 | 6 | Optimize gitignore | 4.1.3 | 1e8d408 | ✅ Complete |
+| 7 | Array bounds validation | 4.1.4 | 7bff1ae | ✅ Complete |
 
-### ❌ Pending Recommendations (8/14)
+### ❌ Pending Recommendations (7/14)
 
 | # | Recommendation | Priority | Effort | Impact | Status |
 |---|----------------|----------|--------|--------|--------|
-| 7 | Array bounds validation | HIGH | 2h | High | 🔴 Not Started |
 | 8 | Resource disposal | HIGH | 1h | Medium | 🔴 Not Started |
 | 9 | Fix infinite wait loops | HIGH | 4h | High | 🔴 Not Started |
 | 10 | Remove IsRealClass pattern | HIGH | 8h | High | 🔴 Not Started |
@@ -35,28 +35,17 @@ This document provides comprehensive refactoring recommendations for the Loupede
 | 13 | Improve string parsing | MEDIUM | 4h | Medium | 🔴 Not Started |
 | 14 | Enable nullable types | MEDIUM | 16h | High | 🔴 Not Started |
 
-**Total Remaining Effort:** 43 hours
+**Total Remaining Effort:** 36 hours
 
 ---
 
 ## Part 1: Critical Code Quality Issues
 
-### 1.1 Array Bounds Validation ⚠️ CRITICAL - 🔴 NOT STARTED
-**Priority:** HIGH | **Effort:** 2 hours | **Impact:** High
+### 1.1 Array Bounds Validation ⚠️ CRITICAL - ✅ COMPLETE (v4.1.4)
+**Priority:** HIGH | **Effort:** 2 hours | **Impact:** High  
+**Commit:** 7bff1ae
 
-**Current State:**
-```csharp
-var splitted = actionParameter.Replace("VM-Strip", "").Replace(this.Command, "").Split('-');
-var firstSplitTruthy = Int32.TryParse(splitted[0], out var first);
-var secondSplitTruthy = Int32.TryParse(splitted[1], out var second);
-```
-
-**Issues:**
-- No check if `splitted.Length >= 2`
-- Can throw `IndexOutOfRangeException`
-- Affects BooleanBaseCommand.GetButton()
-
-**Recommendation:**
+**Implementation:**
 ```csharp
 var splitted = actionParameter.Replace("VM-Strip", "").Replace(this.Command, "").Split('-');
 if (splitted.Length < 2)
@@ -66,15 +55,12 @@ if (splitted.Length < 2)
     actionIndex = -1;
     return;
 }
-
-var firstSplitTruthy = Int32.TryParse(splitted[0], out var first);
-var secondSplitTruthy = Int32.TryParse(splitted[1], out var second);
 ```
 
-**Benefits:**
-- Prevents crashes from malformed action parameters
-- Graceful error handling
-- Improved stability
+**Benefits Achieved:**
+- Prevents IndexOutOfRangeException crashes
+- Graceful error handling for malformed parameters
+- Improved plugin stability
 
 ---
 
@@ -395,6 +381,27 @@ protected override BitmapImage GetCommandImage(String actionParameter, PluginIma
 - Added Loupedeck-specific patterns (*.lplug4, *.link)
 - Removed unused technology patterns
 - Cleaner, more maintainable
+
+---
+
+### 2.7 Array Bounds Validation - ✅ COMPLETE (v4.1.4)
+**Commit:** 7bff1ae
+
+**Implementation:**
+```csharp
+if (splitted.Length < 2)
+{
+    mainIndex = -1;
+    action = -1;
+    actionIndex = -1;
+    return;
+}
+```
+
+**Benefits Achieved:**
+- Prevents IndexOutOfRangeException crashes
+- Graceful error handling for invalid input
+- Improved plugin stability and reliability
 
 ---
 
@@ -922,12 +929,12 @@ catch (VoiceMeeterException ex)
 4. ✅ ~~Remove BOM characters~~ (COMPLETE - v4.1.2)
 5. ✅ ~~Fix CS9107 warning~~ (COMPLETE - v4.1.3)
 6. ✅ ~~Optimize gitignore~~ (COMPLETE - v4.1.3)
-7. 🔴 Array bounds validation (2h) → v4.1.4
+7. ✅ ~~Array bounds validation~~ (COMPLETE - v4.1.4)
 8. 🔴 Resource disposal (1h) → v4.1.5
 9. 🔴 Fix infinite loops (4h) → v4.1.6
 
-**Status:** 6/9 complete (67%)  
-**Estimated Effort Remaining:** 7 hours  
+**Status:** 7/9 complete (78%)  
+**Estimated Effort Remaining:** 5 hours  
 **Risk:** Low  
 **Impact:** High
 
@@ -995,22 +1002,21 @@ catch (VoiceMeeterException ex)
 
 ### Overall Progress
 - **Total Recommendations:** 14 core + 10 feature enhancements = 24 total
-- **Completed:** 6 (25%)
+- **Completed:** 7 (29%)
 - **In Progress:** 0 (0%)
-- **Not Started:** 18 (75%)
+- **Not Started:** 17 (71%)
 
 ### Time Investment
-- **Completed:** 4 hours
-- **Remaining Core:** 43 hours
+- **Completed:** 6 hours
+- **Remaining Core:** 36 hours
 - **Remaining Features:** 72 hours
-- **Total Remaining:** 115 hours
+- **Total Remaining:** 108 hours
 
 ### Next Actions (Recommended Priority)
 
-**Immediate (Next 7 hours):**
-1. Array bounds validation (2h) → Prevents crashes
-2. Resource disposal (1h) → Fixes memory leaks
-3. Fix infinite loops (4h) → Prevents hangs
+**Immediate (Next 5 hours):**
+1. Resource disposal (1h) → Fixes memory leaks
+2. Fix infinite loops (4h) → Prevents hangs
 
 **Short Term (Next 16 hours):**
 4. Remove IsRealClass pattern (8h) → Eliminates bugs and dead code
@@ -1090,18 +1096,18 @@ private async Task MonitorParameters()
 
 These recommendations provide a comprehensive roadmap for improving the VoiceMeeter plugin.
 
-### Current Status (v4.1.3)
-- ✅ **6 recommendations complete** (43% of core improvements)
+### Current Status (v4.1.4)
+- ✅ **7 recommendations complete** (50% of core improvements)
 - ✅ **Zero warnings, zero errors** in build
 - ✅ **Clean, optimized codebase** with low-risk improvements
-- 🔴 **8 critical/quality improvements pending** (57%)
+- ✅ **Array bounds validation** prevents crashes
+- 🔴 **7 critical/quality improvements pending** (50%)
 
 ### Priority Focus
 
-**Immediate (7 hours):**
-1. Array bounds validation - Prevents crashes
-2. Resource disposal - Fixes memory leaks  
-3. Fix infinite loops - Prevents hangs
+**Immediate (5 hours):**
+1. Resource disposal - Fixes memory leaks  
+2. Fix infinite loops - Prevents hangs
 
 **Short Term (16 hours):**
 4. Remove IsRealClass pattern - Eliminates bugs
@@ -1118,7 +1124,7 @@ These recommendations provide a comprehensive roadmap for improving the VoiceMee
 - **User Experience:** High - More reliable plugin operation
 - **Development Velocity:** Medium - Easier to add features
 
-**Total Estimated Effort:** 43 hours for core improvements (115 hours including features)  
+**Total Estimated Effort:** 36 hours for core improvements (108 hours including features)  
 **Expected ROI:** Very High - Improved stability, better UX, easier maintenance
 
 ---
@@ -1128,7 +1134,7 @@ These recommendations provide a comprehensive roadmap for improving the VoiceMee
 - **v4.1.0** - Initial baseline
 - **v4.1.2** - Low-risk refactoring (magic numbers, Math.Clamp, redundant properties, BOM removal)
 - **v4.1.3** - Warning fixes and gitignore optimization
-- **v4.1.4** - (Planned) Array bounds validation
+- **v4.1.4** - Array bounds validation (prevents crashes)
 - **v4.1.5** - (Planned) Resource disposal
 - **v4.1.6** - (Planned) Infinite loop fixes
 - **v4.2.0** - (Planned) IsRealClass pattern removal

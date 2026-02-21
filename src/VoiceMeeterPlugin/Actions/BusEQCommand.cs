@@ -6,7 +6,7 @@
 
     public class BusEqCommand : BooleanBaseCommand
     {
-        public BusEqCommand() : base(true, false) =>
+        public BusEqCommand() : base(false) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
                 "EQ.on",

@@ -11,7 +11,7 @@
 
     using Services;
 
-    public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
+    public abstract class SingleBaseAdjustment : PluginDynamicAdjustment, IDisposable
     {
         private AdjustmentItem[] Actions { get; set; }
         private VoiceMeeterService VmService { get; }
@@ -22,24 +22,16 @@
         private Int32 MaxValue { get; }
         private Int32 MinValue { get; }
         private Int32 ScaleFactor { get; }
-        public Boolean IsRealClass { get; set; }
         protected Boolean Loaded { get; set; }
+        protected new Boolean IsEnabled { get; set; } = true;
 
-        public SingleBaseAdjustment(Boolean hasRestart, Boolean isRealClass, Boolean isStrip, Int32 minValue = 0,
+        public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = 0,
             Int32 maxValue = 10, Int32 scaleFactor = 1) : base(hasRestart)
         {
-            this.IsRealClass = isRealClass;
             this.IsStrip = isStrip;
-
             this.MinValue = minValue;
             this.MaxValue = maxValue;
             this.ScaleFactor = scaleFactor;
-
-            if (!this.IsRealClass)
-            {
-                return;
-            }
-
             this.VmService = VoiceMeeterService.Instance;
         }
 
@@ -97,32 +89,31 @@
         protected override Boolean OnLoad()
         {
             this.Loaded = true;
-            if (!this.IsRealClass)
+            if (this.IsEnabled)
             {
-                return base.OnLoad();
+                this.VmService.Parameters
+                    .TakeUntil(this.OnDestroy)
+                    .Subscribe(_ => this.GetNewSettings());
             }
-
-            this.VmService.Parameters
-                .TakeUntil(this.OnDestroy)
-                .Subscribe(_ => this.GetNewSettings());
-
             return base.OnLoad();
         }
 
         protected override Boolean OnUnload()
         {
-            if (!this.IsRealClass)
-            {
-                return base.OnLoad();
-            }
-
             this.OnDestroy.OnNext(true);
+            this.Dispose();
             return base.OnUnload();
+        }
+
+        public void Dispose()
+        {
+            this.OnDestroy?.Dispose();
+            GC.SuppressFinalize(this);
         }
 
         protected override void RunCommand(String actionParameter)
         {
-            if (!this.IsRealClass || String.IsNullOrEmpty(actionParameter))
+            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
             {
                 return;
             }
@@ -141,7 +132,7 @@
 
         protected override void ApplyAdjustment(String actionParameter, Int32 diff)
         {
-            if (!this.IsRealClass || String.IsNullOrEmpty(actionParameter))
+            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
             {
                 return;
             }
@@ -165,7 +156,7 @@
 
         protected override BitmapImage GetAdjustmentImage(String actionParameter, PluginImageSize imageSize)
         {
-            if (!this.IsRealClass || String.IsNullOrEmpty(actionParameter))
+            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
             {
                 return null;
             }
