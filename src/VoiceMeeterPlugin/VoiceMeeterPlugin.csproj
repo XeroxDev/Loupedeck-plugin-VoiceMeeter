@@ -44,8 +44,11 @@
   </ItemGroup>
 
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Condition="$(OS) == 'Windows_NT'" Command="echo $(OutputPath) &gt; &quot;$(PluginDir)$(ProjectName).link&quot;" />
-    <Exec Condition="$(OS) != 'Windows_NT'" Command="echo $(OutputPath) &gt; $(PluginDir)$(ProjectName).link" />
+    <PropertyGroup>
+      <AbsoluteOutputPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(OutputPath)'))</AbsoluteOutputPath>
+    </PropertyGroup>
+    <Exec Condition="$(OS) == 'Windows_NT'" Command="echo $(AbsoluteOutputPath) &gt; &quot;$(PluginDir)$(ProjectName).link&quot;" />
+    <Exec Condition="$(OS) != 'Windows_NT'" Command="echo $(AbsoluteOutputPath) &gt; $(PluginDir)$(ProjectName).link" />
   </Target>
 
   <Target Name="CopyMetadata" AfterTargets="PostBuildEvent">
