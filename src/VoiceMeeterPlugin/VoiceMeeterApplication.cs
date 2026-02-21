@@ -1,12 +1,26 @@
 namespace Loupedeck.VoiceMeeterPlugin
 {
+    using Helpers;
+
     using Services;
 
     // This class can be used to connect the Loupedeck plugin to an application.
 
     public class VoiceMeeterApplication : ClientApplication
     {
-        public VoiceMeeterApplication() => VoiceMeeterService.Instance.StartService(this).ConfigureAwait(true);
+        public VoiceMeeterApplication()
+        {
+            _ = this.InitializeAsync();
+        }
+
+        private async Task InitializeAsync()
+        {
+            var success = await VoiceMeeterService.Instance.StartService(this);
+            if (!success)
+            {
+                PluginLog.Warning("VoiceMeeter service failed to start");
+            }
+        }
 
         // This method can be used to link the plugin to a Windows application.
         protected override String GetProcessName() => "";

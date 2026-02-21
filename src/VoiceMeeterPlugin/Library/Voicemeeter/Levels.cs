@@ -22,6 +22,7 @@
         private readonly List<Channel> _channels;
         private readonly List<IObserver<Single[]>> _observers = [];
         private readonly IObservable<Int32> _timer;
+        private readonly Object _channelLock = new();
         private IDisposable _timerSubscription;
         private List<Single> _oldValues;
 
@@ -34,33 +35,36 @@
         
         public void AddChannel(Channel channel)
         {
-            // first check if there's already a channel with the same LevelType and ChannelNumber
-            if (this._channels.Any(c => c.LevelType == channel.LevelType && c.ChannelNumber == channel.ChannelNumber))
+            lock (this._channelLock)
             {
-                return;
+                if (this._channels.Any(c => c.LevelType == channel.LevelType && c.ChannelNumber == channel.ChannelNumber))
+                {
+                    return;
+                }
+                this._channels.Add(channel);
             }
-            
-            this._channels.Add(channel);
         }
 
         private void Watch() =>
             this._timerSubscription = this._timer.Subscribe(_ =>
             {
-                if (this._channels.Count == 0)
+                lock (this._channelLock)
                 {
-                    return;
+                    if (this._channels.Count == 0)
+                    {
+                        return;
+                    }
+                    var values = new List<Single>(this._channels.Count);
+                    values.AddRange(this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
+                    
+                    if (this._oldValues != null && (this._oldValues.SequenceEqual(values) || this._oldValues.Sum() == values.Sum()))
+                    {
+                        return;
+                    } 
+                    
+                    this._oldValues = values;
+                    this.Notify(values.ToArray());
                 }
-                var values = new List<Single>(this._channels.Count);
-                values.AddRange(this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
-                
-                // This is maybe to harsh, but this will prevent the same values to be sent multiple times, which is good for performance.
-                if (this._oldValues != null && (this._oldValues.SequenceEqual(values) || this._oldValues.Sum() == values.Sum()))
-                {
-                    return;
-                } 
-                
-                this._oldValues = values;
-                this.Notify(values.ToArray());
             });
 
         public IDisposable Subscribe(IObserver<Single[]> observer)

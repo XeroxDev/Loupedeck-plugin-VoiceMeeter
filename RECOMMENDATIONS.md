@@ -1,7 +1,7 @@
 # VoiceMeeter Plugin - Refactoring Recommendations
 
-**Last Updated:** Version 4.2.1  
-**Status:** 14 of 22 recommendations complete (64%)
+**Last Updated:** Version 4.2.2  
+**Status:** 16 of 22 recommendations complete (73%)
 
 ---
 
@@ -23,6 +23,8 @@
 | 12 | Extract duplicate code in GetNewSettings() | 4.2.0 | Core |
 | 13 | Replace string parsing with compiled regex | 4.2.0 | Core |
 | 14 | Consolidate VoiceMeeter version configuration | 4.2.1 | Enhancement |
+| 15 | Add thread safety to Levels observable | 4.2.2 | Enhancement |
+| 16 | Add validation to VoiceMeeterService | 4.2.2 | Enhancement |
 
 ---
 
@@ -32,15 +34,7 @@
 
 None remaining
 
-### Medium Priority (7h)
-
-**15. Add Thread Safety to Levels Observable** (2h)
-- Add locking to `_channels` list in Levels class
-- Prevent race conditions between AddChannel and Watch timer
-
-**16. Add Validation to VoiceMeeterService** (2h)
-- Validate Initialize() result before setting Connected=true
-- Add error handling and return success/failure status
+### Medium Priority (3h)
 
 **17. Add Null Checks to Remote API Calls** (3h)
 - Use null-coalescing operator for GetTextParameter() results
@@ -74,15 +68,13 @@ None remaining
 
 ### Progress
 - **Core Recommendations:** 13 of 14 complete (93%)
-- **Enhancement Recommendations:** 1 of 8 complete (13%)
-- **Overall:** 14 of 22 complete (64%)
+- **Enhancement Recommendations:** 3 of 8 complete (38%)
+- **Overall:** 16 of 22 complete (73%)
 
 ### Remaining Effort
-- **Medium Priority:** 7 hours
+- **Medium Priority:** 3 hours
 - **Low Priority:** 5 hours (excluding nullable types)
-- **Total:** 12 hours
+- **Total:** 8 hours
 
 ### Next Steps
-1. Add thread safety to Levels (2h)
-2. Add validation to VoiceMeeterService (2h)
-3. Add null checks to Remote API calls (3h)
+1. Add null checks to Remote API calls (3h)
