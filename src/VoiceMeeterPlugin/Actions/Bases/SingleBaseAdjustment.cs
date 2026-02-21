@@ -13,6 +13,8 @@
 
     public abstract class SingleBaseAdjustment : PluginDynamicAdjustment, IDisposable
     {
+        private const Int32 CONNECTION_TIMEOUT_SECONDS = 30;
+
         private AdjustmentItem[] Actions { get; set; }
         private VoiceMeeterService VmService { get; }
         private String Command { get; set; }
@@ -40,9 +42,11 @@
             this.Command = cmd;
             this.Offset = offset;
             this.DisplayName = displayName ?? cmd;
-            while (!this.VmService.Connected)
+            if (!await this.WaitForConnection())
             {
-                await Task.Delay(1000);
+                PluginLog.Error($"Failed to connect to VoiceMeeter for {this.DisplayName}");
+                this.IsEnabled = false;
+                return;
             }
 
             this.Actions = new AdjustmentItem[stripCount];
@@ -60,29 +64,57 @@
             this.GetNewSettings();
         }
 
+        private async Task<Boolean> WaitForConnection()
+        {
+            var timeout = TimeSpan.FromSeconds(CONNECTION_TIMEOUT_SECONDS);
+            var cts = new CancellationTokenSource(timeout);
+            try
+            {
+                while (!this.VmService.Connected)
+                {
+                    if (cts.Token.IsCancellationRequested)
+                    {
+                        return false;
+                    }
+                    await Task.Delay(1000, cts.Token);
+                }
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
         private static String GetActionParameterName(Int32 stripNumber, String cmd) => $"VM-Strip{stripNumber}-{cmd}";
 
         private void GetNewSettings()
         {
-            for (var hiIndex = 0; hiIndex < this.Actions.Length; hiIndex++)
+            try
             {
-                var oldItem = this.Actions[hiIndex] ?? new AdjustmentItem();
-
-                var param = $"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}]";
-
-                var newItem = new AdjustmentItem
+                for (var hiIndex = 0; hiIndex < this.Actions.Length; hiIndex++)
                 {
-                    Value = (Int32)(Remote.GetParameter($"{param}.{this.Command}") * this.ScaleFactor),
-                    Name = Remote.GetTextParameter($"{param}.Label"),
-                    IsMuted = Remote.GetParameter($"{param}.Mute") > 0,
-                };
+                    var oldItem = this.Actions[hiIndex] ?? new AdjustmentItem();
+                    var param = $"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}]";
 
-                this.Actions[hiIndex] = newItem;
+                    var newItem = new AdjustmentItem
+                    {
+                        Value = (Int32)(Remote.GetParameter($"{param}.{this.Command}") * this.ScaleFactor),
+                        Name = Remote.GetTextParameter($"{param}.Label"),
+                        IsMuted = Remote.GetParameter($"{param}.Mute") > 0,
+                    };
 
-                if (this.Loaded && (oldItem.Value != newItem.Value || oldItem.Name != newItem.Name || oldItem.IsMuted != newItem.IsMuted))
-                {
-                    this.AdjustmentValueChanged(GetActionParameterName(hiIndex, this.Command));
+                    this.Actions[hiIndex] = newItem;
+
+                    if (this.Loaded && (oldItem.Value != newItem.Value || oldItem.Name != newItem.Name || oldItem.IsMuted != newItem.IsMuted))
+                    {
+                        this.AdjustmentValueChanged(GetActionParameterName(hiIndex, this.Command));
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error updating settings for {this.DisplayName}");
             }
         }
 
@@ -118,16 +150,22 @@
                 return;
             }
 
-            var index = this.GetButton(actionParameter);
-
-            if (index == -1)
+            try
             {
-                return;
+                var index = this.GetButton(actionParameter);
+
+                if (index == -1)
+                {
+                    return;
+                }
+
+                Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}", 0);
+                this.AdjustmentValueChanged(actionParameter);
             }
-
-            Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}", 0);
-
-            this.AdjustmentValueChanged(actionParameter);
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error running command for {this.DisplayName}");
+            }
         }
 
         protected override void ApplyAdjustment(String actionParameter, Int32 diff)
@@ -137,21 +175,26 @@
                 return;
             }
 
-            var index = this.GetButton(actionParameter);
-
-            if (index == -1 || this.Actions[index] is null)
+            try
             {
-                return;
+                var index = this.GetButton(actionParameter);
+
+                if (index == -1 || this.Actions[index] is null)
+                {
+                    return;
+                }
+
+                var newVal = Math.Clamp(this.Actions[index].Value + diff, this.MinValue, this.MaxValue);
+
+                Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}",
+                    newVal / this.ScaleFactor);
+
+                this.AdjustmentValueChanged(actionParameter);
             }
-
-            var newVal = this.Actions[index].Value + diff;
-            newVal = Math.Clamp(newVal, this.MinValue, this.MaxValue);
-
-
-            Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}",
-                newVal / this.ScaleFactor);
-
-            this.AdjustmentValueChanged(actionParameter);
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error applying adjustment for {this.DisplayName}");
+            }
         }
 
         protected override BitmapImage GetAdjustmentImage(String actionParameter, PluginImageSize imageSize)
@@ -161,17 +204,25 @@
                 return null;
             }
 
-            var index = this.GetButton(actionParameter);
-
-            if (this.Actions[index] is null || index == -1)
+            try
             {
-                return base.GetAdjustmentImage(actionParameter, imageSize);
+                var index = this.GetButton(actionParameter);
+
+                if (this.Actions[index] is null || index == -1)
+                {
+                    return base.GetAdjustmentImage(actionParameter, imageSize);
+                }
+
+                var (value, name, isMuted) = this.Actions[index];
+                var backgroundColor = !isMuted ? this.Actions[index].Value > 0 ? ColorHelper.Danger : ColorHelper.Active : ColorHelper.Inactive;
+
+                return DrawingHelper.DrawVolumeBar(imageSize, backgroundColor.ToBitmapColor(), BitmapColor.White, value, this.MinValue, this.MaxValue, this.ScaleFactor, this.Command, name);
             }
-
-            var (value, name, isMuted) = this.Actions[index];
-            var backgroundColor = !isMuted ? this.Actions[index].Value > 0 ? ColorHelper.Danger : ColorHelper.Active : ColorHelper.Inactive;
-
-            return DrawingHelper.DrawVolumeBar(imageSize, backgroundColor.ToBitmapColor(), BitmapColor.White, value, this.MinValue, this.MaxValue, this.ScaleFactor, this.Command, name);
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error getting adjustment image for {this.DisplayName}");
+                return null;
+            }
         }
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) => this.GetAdjustmentImage(actionParameter, imageSize);

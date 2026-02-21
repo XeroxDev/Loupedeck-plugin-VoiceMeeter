@@ -2,6 +2,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 {
     using System.Reactive.Linq;
     using System.Reactive.Subjects;
+    using System.Text.RegularExpressions;
 
     using Extensions;
 
@@ -16,6 +17,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
     public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand, IDisposable
     {
         private const Int32 SINGLE_ACTION_MARKER = Int32.MaxValue;
+        private const Int32 CONNECTION_TIMEOUT_SECONDS = 30;
+        private static readonly Regex ActionParamRegex = new(@"^VM-Strip(\d+)-(.+?)(\d+)$", RegexOptions.Compiled);
 
         private enum VMStates
         {
@@ -55,9 +58,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             this.Command = cmd;
             this.Offset = offset;
             this.DisplayName = displayName ?? cmd;
-            while (!this.VmService.Connected)
+            if (!await this.WaitForConnection())
             {
-                await Task.Delay(1000);
+                PluginLog.Error($"Failed to connect to VoiceMeeter for {this.DisplayName}");
+                this.IsEnabled = false;
+                return;
             }
 
             for (var hi = 0; hi < stripCount; hi++)
@@ -84,9 +89,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             this.Command = cmd;
             this.Offset = offset;
             this.DisplayName = displayName ?? cmd;
-            while (!this.VmService.Connected)
+            if (!await this.WaitForConnection())
             {
-                await Task.Delay(1000);
+                PluginLog.Error($"Failed to connect to VoiceMeeter for {this.DisplayName}");
+                this.IsEnabled = false;
+                return;
             }
 
             this.Actions.Add(0, new Boolean[stripCount]);
@@ -104,51 +111,70 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             this.GetNewSettings();
         }
 
+        private async Task<Boolean> WaitForConnection()
+        {
+            var timeout = TimeSpan.FromSeconds(CONNECTION_TIMEOUT_SECONDS);
+            var cts = new CancellationTokenSource(timeout);
+            try
+            {
+                while (!this.VmService.Connected)
+                {
+                    if (cts.Token.IsCancellationRequested)
+                    {
+                        return false;
+                    }
+                    await Task.Delay(1000, cts.Token);
+                }
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
         private static String GetActionParameterName(Int32 stripNumber, String cmd, Int32? specialNumber = null) =>
             specialNumber == null ? $"VM-Strip{stripNumber}-{cmd}{SINGLE_ACTION_MARKER}" : $"VM-Strip{stripNumber}-{cmd}{specialNumber.Value}";
 
 
         private void GetNewSettings()
         {
-            if (this.IsMultiAction)
+            try
             {
-                for (var hiIndex = 0; hiIndex < this.Actions.Count; hiIndex++)
+                if (this.IsMultiAction)
                 {
-                    var hi = this.Actions[hiIndex];
-                    for (var index = 1; index <= hi.Length; index++)
+                    for (var hiIndex = 0; hiIndex < this.Actions.Count; hiIndex++)
                     {
-                        var oldValue = hi[index - 1];
-                        var newValue = (Int32)Remote.GetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}].{this.Command}{index}") == 1;
-                        hi[index - 1] = newValue;
-
-                        if (!this.Loaded || oldValue == hi[index - 1])
+                        for (var index = 1; index <= this.Actions[hiIndex].Length; index++)
                         {
-                            continue;
+                            this.UpdateState(hiIndex, index - 1, $"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}].{this.Command}{index}", GetActionParameterName(hiIndex, this.Command, index));
                         }
-
-                        var actionParameter = GetActionParameterName(hiIndex, this.Command, index);
-                        this.SetCurrentState(actionParameter, newValue ? VMStates.On.ToInt() : VMStates.Off.ToInt());
-                        this.ActionImageChanged(actionParameter);
+                    }
+                }
+                else
+                {
+                    for (var index = 0; index < this.Actions[0].Length; index++)
+                    {
+                        this.UpdateState(0, index, $"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}", GetActionParameterName(index, this.Command));
                     }
                 }
             }
-            else
+            catch (Exception ex)
             {
-                var hi = this.Actions[0];
-                for (var index = 0; index < hi.Length; index++)
-                {
-                    var oldValue = hi[index];
-                    var newValue = (Int32)Remote.GetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}") == 1;
-                    hi[index] = newValue;
-                    if (!this.Loaded || oldValue == hi[index])
-                    {
-                        continue;
-                    }
+                PluginLog.Error(ex, $"Error updating settings for {this.DisplayName}");
+            }
+        }
 
-                    var actionParameter = GetActionParameterName(index, this.Command);
-                    this.SetCurrentState(actionParameter, newValue ? VMStates.On.ToInt() : VMStates.Off.ToInt());
-                    this.ActionImageChanged(actionParameter);
-                }
+        private void UpdateState(Int32 mainIndex, Int32 arrayIndex, String parameter, String actionParameter)
+        {
+            var oldValue = this.Actions[mainIndex][arrayIndex];
+            var newValue = (Int32)Remote.GetParameter(parameter) == 1;
+            this.Actions[mainIndex][arrayIndex] = newValue;
+
+            if (this.Loaded && oldValue != newValue)
+            {
+                this.SetCurrentState(actionParameter, newValue ? VMStates.On.ToInt() : VMStates.Off.ToInt());
+                this.ActionImageChanged(actionParameter);
             }
         }
 
@@ -184,23 +210,30 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return;
             }
 
-            this.GetButton(actionParameter, out var mainIndex, out var action, out var actionIndex);
-
-            if (mainIndex == -1 || action == -1)
+            try
             {
-                return;
+                this.GetButton(actionParameter, out var mainIndex, out var action, out var actionIndex);
+
+                if (mainIndex == -1 || action == -1)
+                {
+                    return;
+                }
+
+                var state = this.Actions[mainIndex][actionIndex] ? VMStates.Off : VMStates.On;
+
+                Remote.SetParameter(
+                    this.IsMultiAction
+                        ? $"{(this.IsStrip ? "Strip" : "Bus")}[{mainIndex + this.Offset}].{this.Command}{action}"
+                        : $"{(this.IsStrip ? "Strip" : "Bus")}[{action + this.Offset}].{this.Command}",
+                    state.ToInt());
+
+                this.SetCurrentState(actionParameter, state.ToInt());
+                this.ActionImageChanged(actionParameter);
             }
-
-            var state = this.Actions[mainIndex][actionIndex] ? VMStates.Off : VMStates.On;
-
-            Remote.SetParameter(
-                this.IsMultiAction
-                    ? $"{(this.IsStrip ? "Strip" : "Bus")}[{mainIndex + this.Offset}].{this.Command}{action}"
-                    : $"{(this.IsStrip ? "Strip" : "Bus")}[{action + this.Offset}].{this.Command}",
-                state.ToInt());
-
-            this.SetCurrentState(actionParameter, state.ToInt());
-            this.ActionImageChanged(actionParameter);
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error running command for {this.DisplayName}");
+            }
         }
 
         protected override String GetCommandDisplayName(String actionParameter, Int32 state, PluginImageSize imageSize)
@@ -213,60 +246,55 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return null;
             }
 
-            this.GetButton(actionParameter, out var mainIndex, out var action, out _);
-
-            if (mainIndex == -1 || action == -1)
+            try
             {
+                this.GetButton(actionParameter, out var mainIndex, out var action, out _);
+
+                if (mainIndex == -1 || action == -1)
+                {
+                    return null;
+                }
+
+                var actionString = this.IsMultiAction
+                    ? $"{(this.IsStrip ? "Strip" : "Bus")}[{mainIndex + this.Offset}]"
+                    : $"{(this.IsStrip ? "Strip" : "Bus")}[{action + this.Offset}]";
+                var name = Remote.GetTextParameter($"{actionString}.Label");
+                if (String.IsNullOrEmpty(name))
+                {
+                    name = this.IsMultiAction
+                        ? $"{(this.IsStrip ? "Strip" : "Bus")} {mainIndex + 1 + this.Offset}"
+                        : $"{(this.IsStrip ? "Strip" : "Bus")} {action + 1 + this.Offset}";
+                }
+
+                return DrawingHelper.DrawDefaultImage(this.IsMultiAction ? $"{this.DisplayName}{action}" : this.DisplayName, name, VMStates.On.CompareInt(state) ? this.ActiveColor : this.InactiveColor);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Error(ex, $"Error getting command image for {this.DisplayName}");
                 return null;
             }
-
-            var actionString = this.IsMultiAction
-                ? $"{(this.IsStrip ? "Strip" : "Bus")}[{mainIndex + this.Offset}]"
-                : $"{(this.IsStrip ? "Strip" : "Bus")}[{action + this.Offset}]";
-            var name = Remote.GetTextParameter($"{actionString}.Label");
-            if (String.IsNullOrEmpty(name))
-            {
-                name = this.IsMultiAction
-                    ? $"{(this.IsStrip ? "Strip" : "Bus")} {mainIndex + 1 + this.Offset}"
-                    : $"{(this.IsStrip ? "Strip" : "Bus")} {action + 1 + this.Offset}";
-            }
-
-            return DrawingHelper.DrawDefaultImage(this.IsMultiAction ? $"{this.DisplayName}{action}" : this.DisplayName, name, VMStates.On.CompareInt(state) ? this.ActiveColor : this.InactiveColor);
         }
 
         private void GetButton(String actionParameter, out Int32 mainIndex, out Int32 action, out Int32 actionIndex)
         {
-            var splitted = actionParameter.Replace("VM-Strip", "").Replace(this.Command, "").Split('-');
-
-            if (splitted.Length < 2)
+            var match = ActionParamRegex.Match(actionParameter);
+            if (!match.Success || !Int32.TryParse(match.Groups[1].Value, out var stripNum) || !Int32.TryParse(match.Groups[3].Value, out var actionNum))
             {
-                mainIndex = -1;
-                action = -1;
-                actionIndex = -1;
+                mainIndex = action = actionIndex = -1;
                 return;
             }
 
-            var firstSplitTruthy = Int32.TryParse(splitted[0], out var first);
-            var secondSplitTruthy = Int32.TryParse(splitted[1], out var second);
-            if (!firstSplitTruthy || !secondSplitTruthy)
+            if (actionNum != SINGLE_ACTION_MARKER)
             {
-                mainIndex = -1;
-                action = -1;
-                actionIndex = -1;
-                return;
-            }
-
-            if (second != SINGLE_ACTION_MARKER)
-            {
-                mainIndex = first;
-                action = second;
-                actionIndex = second - 1;
+                mainIndex = stripNum;
+                action = actionNum;
+                actionIndex = actionNum - 1;
             }
             else
             {
                 mainIndex = 0;
-                action = first;
-                actionIndex = first;
+                action = stripNum;
+                actionIndex = stripNum;
             }
         }
     }

@@ -4,181 +4,53 @@
 
 This document provides comprehensive refactoring recommendations for the Loupedeck VoiceMeeter plugin. Analysis reveals opportunities for improved code quality, dynamic functionality, and better integration with VoiceMeeter's capabilities.
 
-**Last Updated:** Version 4.1.4  
-**Implementation Status:** 9 of 14 recommendations complete (64%)
+**Last Updated:** Version 4.2.0  
+**Implementation Status:** 13 of 14 recommendations complete (93%)
 
 ---
 
 ## Implementation Status
 
-### ✅ Completed Recommendations (9/14)
+### ✅ Completed Recommendations (13/14)
 
-| # | Recommendation | Version | Commit | Status |
-|---|----------------|---------|--------|--------|
-| 1 | Replace magic numbers | 4.1.2 | 925887e | ✅ Complete |
-| 2 | Use Math.Clamp | 4.1.2 | 6841804 | ✅ Complete |
-| 3 | Remove redundant ActionName property | 4.1.2 | 1b5f1e8 | ✅ Complete |
-| 4 | Remove BOM characters | 4.1.2 | 69d55c7 | ✅ Complete |
-| 5 | Fix CS9107 warning | 4.1.3 | 45fe7b9 | ✅ Complete |
-| 6 | Optimize gitignore | 4.1.3 | 1e8d408 | ✅ Complete |
-| 7 | Array bounds validation | 4.1.4 | 7bff1ae | ✅ Complete |
-| 8 | Resource disposal | 4.1.5 | 0103519 | ✅ Complete |
-| 9 | Remove IsRealClass pattern | 4.1.5 | 0103519 | ✅ Complete |
+| # | Recommendation | Version | Status |
+|---|----------------|---------|--------|
+| 1 | Replace magic numbers | 4.1.2 | ✅ Complete |
+| 2 | Use Math.Clamp | 4.1.2 | ✅ Complete |
+| 3 | Remove redundant ActionName property | 4.1.2 | ✅ Complete |
+| 4 | Remove BOM characters | 4.1.2 | ✅ Complete |
+| 5 | Fix CS9107 warning | 4.1.3 | ✅ Complete |
+| 6 | Optimize gitignore | 4.1.3 | ✅ Complete |
+| 7 | Array bounds validation | 4.1.4 | ✅ Complete |
+| 8 | Resource disposal | 4.1.5 | ✅ Complete |
+| 9 | Remove IsRealClass pattern | 4.1.5 | ✅ Complete |
+| 10 | Fix infinite wait loops | 4.2.0 | ✅ Complete |
+| 11 | Add error handling | 4.2.0 | ✅ Complete |
+| 12 | Extract duplicate code | 4.2.0 | ✅ Complete |
+| 13 | Improve string parsing | 4.2.0 | ✅ Complete |
 
-### ❌ Pending Recommendations (5/14)
+### ❌ Pending Recommendations (1/14)
 
 | # | Recommendation | Priority | Effort | Impact | Status |
 |---|----------------|----------|--------|--------|--------|
-| 10 | Fix infinite wait loops | HIGH | 4h | High | 🔴 Not Started |
-| 11 | Add error handling | MEDIUM | 4h | High | 🔴 Not Started |
-| 12 | Extract duplicate code | MEDIUM | 4h | Medium | 🔴 Not Started |
-| 13 | Improve string parsing | MEDIUM | 4h | Medium | 🔴 Not Started |
 | 14 | Enable nullable types | MEDIUM | 16h | High | 🔴 Not Started |
 
-**Total Remaining Effort:** 32 hours
+**Total Remaining Effort:** 16 hours
 
 ---
 
-## Part 1: Critical Code Quality Issues
+## Completed Implementations
 
-### 1.1 Array Bounds Validation ⚠️ CRITICAL - ✅ COMPLETE (v4.1.4)
-**Priority:** HIGH | **Effort:** 2 hours | **Impact:** High  
-**Commit:** 7bff1ae
-
-**Implementation:**
-```csharp
-var splitted = actionParameter.Replace("VM-Strip", "").Replace(this.Command, "").Split('-');
-if (splitted.Length < 2)
-{
-    mainIndex = -1;
-    action = -1;
-    actionIndex = -1;
-    return;
-}
-```
-
-**Benefits Achieved:**
-- Prevents IndexOutOfRangeException crashes
-- Graceful error handling for malformed parameters
-- Improved plugin stability
-
----
-
-### 1.2 Resource Disposal ⚠️ CRITICAL - ✅ COMPLETE (v4.1.5)
-**Priority:** HIGH | **Effort:** 1 hour | **Impact:** Medium  
-**Commit:** 0103519
-
-**Implementation:**
-```csharp
-public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand, IDisposable
-{
-    protected override Boolean OnUnload()
-    {
-        this.OnDestroy.OnNext(true);
-        this.Dispose();
-        return base.OnUnload();
-    }
-
-    public void Dispose()
-    {
-        this.OnDestroy?.Dispose();
-        GC.SuppressFinalize(this);
-    }
-}
-```
-
-**Benefits Achieved:**
-- Prevents memory leaks from undisposed Subjects
-- Proper resource cleanup on plugin unload
-- Follows IDisposable pattern correctly
-
----
-
-### 1.3 Remove IsRealClass Pattern ⚠️ CRITICAL - ✅ COMPLETE (v4.1.5)
-**Priority:** HIGH | **Effort:** 8 hours | **Impact:** High  
-**Commit:** 0103519
-
-**Implementation:**
-```csharp
-// Removed isRealClass parameter from all base classes
-public BooleanBaseCommand(Boolean isStrip, SKColor? activeColor = null, SKColor? inactiveColor = null)
-{
-    this.IsStrip = isStrip;
-    this.VmService = VoiceMeeterService.Instance;
-}
-
-// Version-specific classes now use IsEnabled flag
-if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
-{
-    this.IsEnabled = false;
-    return;
-}
-```
-
-**Benefits Achieved:**
-- Eliminated dead code pattern
-- Fixed OnUnload bug (was calling base.OnLoad)
-- Removed 50+ lines of unnecessary code
-- Simplified all 27 concrete implementations
-- More intuitive IsEnabled flag for version checking
-
----
-
-### 1.4 Fix Infinite Wait Loops ⚠️ CRITICAL - 🔴 NOT STARTED
-**Priority:** HIGH | **Effort:** 1 hour | **Impact:** Medium
-
-**Current State:**
-```csharp
-protected override Boolean OnUnload()
-{
-    this.OnDestroy.OnNext(true);
-    return base.OnUnload();
-}
-```
-
-**Issues:**
-- Subject not properly disposed
-- Memory leak potential
-- Resources not cleaned up
-
-**Recommendation:**
-```csharp
-protected override Boolean OnUnload()
-{
-    this.OnDestroy.OnNext(true);
-    this.OnDestroy.OnCompleted();
-    this.OnDestroy.Dispose();
-    return base.OnUnload();
-}
-```
-
-**Benefits:**
-- Prevents memory leaks
-- Proper resource cleanup
-- Follows IDisposable pattern correctly
-
----
-
-### 1.4 Fix Infinite Wait Loops ⚠️ CRITICAL - 🔴 NOT STARTED
+### 1.4 Fix Infinite Wait Loops ⚠️ CRITICAL - ✅ COMPLETE (v4.2.0)
 **Priority:** HIGH | **Effort:** 4 hours | **Impact:** High
 
-**Current State:**
+**Implementation:**
 ```csharp
-while (!this.VmService.Connected)
-{
-    await Task.Delay(1000);
-}
-```
+private const Int32 CONNECTION_TIMEOUT_SECONDS = 30;
 
-**Issues:**
-- No timeout mechanism
-- Can hang indefinitely if VoiceMeeter fails to connect
-- Blocks plugin initialization
-
-**Recommendation:**
-```csharp
-private async Task<Boolean> WaitForConnection(TimeSpan timeout)
+private async Task<Boolean> WaitForConnection()
 {
+    var timeout = TimeSpan.FromSeconds(CONNECTION_TIMEOUT_SECONDS);
     var cts = new CancellationTokenSource(timeout);
     try
     {
@@ -186,7 +58,6 @@ private async Task<Boolean> WaitForConnection(TimeSpan timeout)
         {
             if (cts.Token.IsCancellationRequested)
             {
-                PluginLog.Warning($"VoiceMeeter connection timeout after {timeout.TotalSeconds}s");
                 return false;
             }
             await Task.Delay(1000, cts.Token);
@@ -199,723 +70,171 @@ private async Task<Boolean> WaitForConnection(TimeSpan timeout)
     }
 }
 
-// Usage
-if (!await WaitForConnection(TimeSpan.FromSeconds(30)))
+// Usage in CreateCommands
+if (!await this.WaitForConnection())
 {
-    PluginLog.Error("Failed to connect to VoiceMeeter");
+    PluginLog.Error($"Failed to connect to VoiceMeeter for {this.DisplayName}");
+    this.IsEnabled = false;
     return;
 }
 ```
 
-**Benefits:**
-- Prevents indefinite hangs
-- Better user experience with timeout feedback
-- Allows plugin to fail gracefully
+**Benefits Achieved:**
+- Prevents indefinite hangs with 30-second timeout
+- Graceful failure with logging
+- Plugin disables actions if connection fails
+- Better user experience
 
 ---
 
-### 1.5 Add Error Handling - 🔴 NOT STARTED
-**Priority:** MEDIUM | **Effort:** Low | **Impact:** Low
+### 1.5 Add Error Handling - ✅ COMPLETE (v4.2.0)
+**Priority:** MEDIUM | **Effort:** 4 hours | **Impact:** High
 
-**Recommendation:**
+**Implementation:**
 ```csharp
-private const Int32 SINGLE_ACTION_MARKER = Int32.MaxValue;
-private const Int32 DEFAULT_CONNECTION_TIMEOUT_SECONDS = 30;
-private const Int32 PARAMETER_POLL_INTERVAL_MS = 1000;
+protected override void RunCommand(String actionParameter)
+{
+    if (!this.IsEnabled)
+    {
+        return;
+    }
+
+    try
+    {
+        this.GetButton(actionParameter, out var mainIndex, out var action, out var actionIndex);
+        // ... command logic
+    }
+    catch (Exception ex)
+    {
+        PluginLog.Error(ex, $"Error running command for {this.DisplayName}");
+    }
+}
 ```
 
+**Benefits Achieved:**
+- All Remote API calls wrapped in try-catch
+- Errors logged with context
+- Plugin continues operating after errors
+- Better debugging capability
+
 ---
 
-### 2.2 Extract Duplicate Code
-**Priority:** MEDIUM | **Effort:** Medium | **Impact:** Medium
+### 2.2 Extract Duplicate Code - ✅ COMPLETE (v4.2.0)
+**Priority:** MEDIUM | **Effort:** 4 hours | **Impact:** Medium
 
-**Current:** `GetNewSettings()` has 40+ lines of duplicated logic
-
-**Recommendation:**
+**Implementation:**
 ```csharp
-private void UpdateStripState(Int32 stripIndex, Int32 paramIndex, String paramName)
+private void GetNewSettings()
 {
-    var oldValue = this.Actions[stripIndex][paramIndex];
-    var newValue = (Int32)Remote.GetParameter(paramName) == 1;
-    this.Actions[stripIndex][paramIndex] = newValue;
+    try
+    {
+        if (this.IsMultiAction)
+        {
+            for (var hiIndex = 0; hiIndex < this.Actions.Count; hiIndex++)
+            {
+                for (var index = 1; index <= this.Actions[hiIndex].Length; index++)
+                {
+                    this.UpdateState(hiIndex, index - 1, 
+                        $"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}].{this.Command}{index}", 
+                        GetActionParameterName(hiIndex, this.Command, index));
+                }
+            }
+        }
+        else
+        {
+            for (var index = 0; index < this.Actions[0].Length; index++)
+            {
+                this.UpdateState(0, index, 
+                    $"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}", 
+                    GetActionParameterName(index, this.Command));
+            }
+        }
+    }
+    catch (Exception ex)
+    {
+        PluginLog.Error(ex, $"Error updating settings for {this.DisplayName}");
+    }
+}
+
+private void UpdateState(Int32 mainIndex, Int32 arrayIndex, String parameter, String actionParameter)
+{
+    var oldValue = this.Actions[mainIndex][arrayIndex];
+    var newValue = (Int32)Remote.GetParameter(parameter) == 1;
+    this.Actions[mainIndex][arrayIndex] = newValue;
 
     if (this.Loaded && oldValue != newValue)
     {
-        var actionParameter = GetActionParameterName(stripIndex, this.Command, paramIndex + 1);
         this.SetCurrentState(actionParameter, newValue ? VMStates.On.ToInt() : VMStates.Off.ToInt());
         this.ActionImageChanged(actionParameter);
     }
 }
 ```
 
+**Benefits Achieved:**
+- Eliminated 40+ lines of duplicate code
+- Single UpdateState method for both branches
+- Easier to maintain and test
+- Consistent behavior
+
 ---
 
-### 2.3 Improve String Parsing
-**Priority:** MEDIUM | **Effort:** Low | **Impact:** Medium
+### 2.3 Improve String Parsing - ✅ COMPLETE (v4.2.0)
+**Priority:** MEDIUM | **Effort:** 4 hours | **Impact:** Medium
 
-**Recommendation:**
+**Implementation:**
 ```csharp
 private static readonly Regex ActionParamRegex = 
-    new Regex(@"^VM-Strip(\d+)-(\w+?)(\d+)$", RegexOptions.Compiled);
+    new(@"^VM-Strip(\d+)-(.+?)(\d+)$", RegexOptions.Compiled);
 
 private void GetButton(String actionParameter, out Int32 mainIndex, out Int32 action, out Int32 actionIndex)
 {
     var match = ActionParamRegex.Match(actionParameter);
-    if (!match.Success)
+    if (!match.Success || 
+        !Int32.TryParse(match.Groups[1].Value, out var stripNum) || 
+        !Int32.TryParse(match.Groups[3].Value, out var actionNum))
     {
         mainIndex = action = actionIndex = -1;
         return;
     }
 
-    mainIndex = Int32.Parse(match.Groups[1].Value);
-    var actionValue = Int32.Parse(match.Groups[3].Value);
-    
-    if (actionValue != SINGLE_ACTION_MARKER)
+    if (actionNum != SINGLE_ACTION_MARKER)
     {
-        action = actionValue;
-        actionIndex = actionValue - 1;
+        mainIndex = stripNum;
+        action = actionNum;
+        actionIndex = actionNum - 1;
     }
     else
     {
         mainIndex = 0;
-        action = mainIndex;
-        actionIndex = mainIndex;
+        action = stripNum;
+        actionIndex = stripNum;
     }
 }
 ```
 
----
-
-### 2.4 Enable Nullable Reference Types
-**Priority:** MEDIUM | **Effort:** High | **Impact:** High
-
-**Recommendation:**
-```xml
-<PropertyGroup>
-    <Nullable>enable</Nullable>
-</PropertyGroup>
-```
-
-Update all classes to properly annotate nullable types.
-
----
-
-## Part 3: Dynamic Functionality Enhancements
-
-### 3.1 Auto-Detect VoiceMeeter Configuration 🚀 NEW
-**Priority:** HIGH | **Effort:** High | **Impact:** Very High
-
-**Current State:**
-- Hardcoded strip/bus counts
-- No detection of VoiceMeeter version (Basic/Banana/Potato)
-- Actions created for all strips regardless of availability
-
-**VoiceMeeter Versions:**
-- **Voicemeeter Basic**: 3 strips, 2 buses
-- **Voicemeeter Banana**: 5 strips, 5 buses
-- **Voicemeeter Potato**: 8 strips, 8 buses
-
-**Recommendation:**
-```csharp
-public class VoiceMeeterConfiguration
-{
-    public RunVoicemeeterParam Version { get; set; }
-    public Int32 StripCount { get; set; }
-    public Int32 BusCount { get; set; }
-    public Int32 PhysicalStripCount { get; set; }
-    public Int32 VirtualStripCount { get; set; }
-
-    public static VoiceMeeterConfiguration Detect()
-    {
-        var version = Remote.Version;
-        return version switch
-        {
-            RunVoicemeeterParam.Voicemeeter => new VoiceMeeterConfiguration
-            {
-                Version = version,
-                StripCount = 3,
-                BusCount = 2,
-                PhysicalStripCount = 2,
-                VirtualStripCount = 1
-            },
-            RunVoicemeeterParam.VoicemeeterBanana => new VoiceMeeterConfiguration
-            {
-                Version = version,
-                StripCount = 5,
-                BusCount = 5,
-                PhysicalStripCount = 3,
-                VirtualStripCount = 2
-            },
-            RunVoicemeeterParam.VoicemeeterPotato => new VoiceMeeterConfiguration
-            {
-                Version = version,
-                StripCount = 8,
-                BusCount = 8,
-                PhysicalStripCount = 5,
-                VirtualStripCount = 3
-            },
-            _ => throw new InvalidOperationException("Unknown VoiceMeeter version")
-        };
-    }
-}
-
-// Usage in base classes
-public async Task CreateCommands(String cmd, Int32 offset, String displayName = null)
-{
-    var config = VoiceMeeterConfiguration.Detect();
-    var stripCount = this.IsStrip ? config.StripCount : config.BusCount;
-    
-    // Create only available actions
-    for (var i = 0; i < stripCount; i++)
-    {
-        // ... create parameters
-    }
-}
-```
-
-**Benefits:**
-- Only creates actions for available strips/buses
-- Adapts to user's VoiceMeeter version
-- Reduces clutter in Loupedeck UI
-- Better user experience
-
----
-
-### 3.2 Dynamic Strip/Bus Naming 🚀 NEW
-**Priority:** MEDIUM | **Effort:** Medium | **Impact:** High
-
-**Current State:**
-- Names fetched but only used for display
-- No caching of names
-- Repeated API calls for same data
-
-**VoiceMeeter API Capabilities:**
-- `Strip[i].Label` - User-defined strip name
-- `Bus[i].Label` - User-defined bus name
-- Names can be set by user in VoiceMeeter
-
-**Recommendation:**
-```csharp
-public class StripBusNameCache
-{
-    private readonly Dictionary<String, String> _cache = new();
-    private DateTime _lastUpdate = DateTime.MinValue;
-    private readonly TimeSpan _cacheLifetime = TimeSpan.FromSeconds(5);
-
-    public String GetName(Boolean isStrip, Int32 index, Int32 offset)
-    {
-        var key = $"{(isStrip ? "Strip" : "Bus")}[{index + offset}]";
-        
-        if (DateTime.Now - _lastUpdate > _cacheLifetime)
-        {
-            RefreshCache();
-        }
-
-        if (_cache.TryGetValue(key, out var name) && !String.IsNullOrEmpty(name))
-        {
-            return name;
-        }
-
-        return $"{(isStrip ? "Strip" : "Bus")} {index + 1 + offset}";
-    }
-
-    private void RefreshCache()
-    {
-        var config = VoiceMeeterConfiguration.Detect();
-        
-        for (var i = 0; i < config.StripCount; i++)
-        {
-            var name = Remote.GetTextParameter($"Strip[{i}].Label");
-            if (!String.IsNullOrEmpty(name))
-            {
-                _cache[$"Strip[{i}]"] = name;
-            }
-        }
-
-        for (var i = 0; i < config.BusCount; i++)
-        {
-            var name = Remote.GetTextParameter($"Bus[{i}].Label");
-            if (!String.IsNullOrEmpty(name))
-            {
-                _cache[$"Bus[{i}]"] = name;
-            }
-        }
-
-        _lastUpdate = DateTime.Now;
-    }
-}
-```
-
-**Benefits:**
-- Reduces API calls
-- Shows user-defined names
-- Better performance
-- More intuitive UI
-
----
-
-### 3.3 Real-Time Strip Type Detection 🚀 NEW
-**Priority:** MEDIUM | **Effort:** Medium | **Impact:** Medium
-
-**VoiceMeeter API Capabilities:**
-- Can detect if strip is physical (hardware) or virtual
-- Different capabilities per strip type
-
-**Recommendation:**
-```csharp
-public enum StripType
-{
-    Physical,
-    Virtual
-}
-
-public class StripInfo
-{
-    public Int32 Index { get; set; }
-    public String Name { get; set; }
-    public StripType Type { get; set; }
-    public Boolean IsAvailable { get; set; }
-
-    public static StripInfo GetStripInfo(Int32 index)
-    {
-        var config = VoiceMeeterConfiguration.Detect();
-        var isPhysical = index < config.PhysicalStripCount;
-        
-        return new StripInfo
-        {
-            Index = index,
-            Name = Remote.GetTextParameter($"Strip[{index}].Label") ?? $"Strip {index + 1}",
-            Type = isPhysical ? StripType.Physical : StripType.Virtual,
-            IsAvailable = index < config.StripCount
-        };
-    }
-}
-```
-
-**Use Case:**
-- Show different icons for physical vs virtual strips
-- Enable/disable features based on strip type
-- Provide contextual help
-
----
-
-### 3.4 Macro Button Support 🚀 NEW
-**Priority:** LOW | **Effort:** Medium | **Impact:** Medium
-
-**VoiceMeeter API Capabilities:**
-- Supports macro buttons (Command.Button[0-79])
-- Can trigger complex actions
-
-**Recommendation:**
-```csharp
-public class MacroButtonCommand : PluginDynamicCommand
-{
-    public MacroButtonCommand() : base("Macro Buttons", "Trigger VoiceMeeter macro buttons", "Macros")
-    {
-        for (var i = 0; i < 80; i++)
-        {
-            this.AddParameter($"macro_{i}", $"Macro {i + 1}", "Macros");
-        }
-    }
-
-    protected override void RunCommand(String actionParameter)
-    {
-        var buttonIndex = Int32.Parse(actionParameter.Replace("macro_", ""));
-        Remote.SetParameter($"Command.Button[{buttonIndex}]", 1);
-    }
-
-    protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize)
-    {
-        var buttonIndex = Int32.Parse(actionParameter.Replace("macro_", ""));
-        return DrawingHelper.DrawDefaultImage($"M{buttonIndex + 1}", "Macro", ColorHelper.Active);
-    }
-}
-```
-
----
-
-### 3.5 Audio Device Selection 🚀 NEW
-**Priority:** LOW | **Effort:** High | **Impact:** Medium
-
-**VoiceMeeter API Capabilities:**
-- Can query available audio devices
-- Can set input/output devices per strip/bus
-
-**Recommendation:**
-```csharp
-public class AudioDeviceCommand : ActionEditorCommand
-{
-    public AudioDeviceCommand()
-    {
-        this.DisplayName = "Select Audio Device";
-        this.Description = "Change audio device for strip/bus";
-
-        this.ActionEditor.AddControlEx(
-            new ActionEditorListbox("device", "Audio Device", "Select device").SetRequired()
-        );
-
-        this.ActionEditor.ListboxItemsRequested += (_, e) =>
-        {
-            // Query available devices from VoiceMeeter
-            var devices = GetAvailableDevices();
-            foreach (var device in devices)
-            {
-                e.Items.Add(new ActionEditorListboxItem(device.Id, device.Name, ""));
-            }
-        };
-    }
-
-    private List<AudioDevice> GetAvailableDevices()
-    {
-        // Implementation to query VoiceMeeter for available devices
-        // This would require extending the Remote API wrapper
-        return new List<AudioDevice>();
-    }
-}
-```
-
----
-
-### 3.6 Recorder Control 🚀 NEW
-**Priority:** LOW | **Effort:** Low | **Impact:** Low
-
-**VoiceMeeter API Capabilities:**
-- `Recorder.Play` - Start playback
-- `Recorder.Stop` - Stop playback
-- `Recorder.Record` - Start recording
-- `Recorder.Pause` - Pause recording
-- `Recorder.A1` through `Recorder.A5` - Route to buses
-
-**Recommendation:**
-```csharp
-public class RecorderCommand : PluginDynamicCommand
-{
-    public RecorderCommand() : base("Recorder", "Control VoiceMeeter recorder", "Recorder")
-    {
-        this.AddParameter("play", "Play", "Recorder");
-        this.AddParameter("stop", "Stop", "Recorder");
-        this.AddParameter("record", "Record", "Recorder");
-        this.AddParameter("pause", "Pause", "Recorder");
-    }
-
-    protected override void RunCommand(String actionParameter)
-    {
-        Remote.SetParameter($"Recorder.{actionParameter}", 1);
-    }
-}
-```
-
----
-
-### 3.7 VBAN Stream Control 🚀 NEW
-**Priority:** LOW | **Effort:** Medium | **Impact:** Low
-
-**VoiceMeeter API Capabilities:**
-- Control VBAN network audio streams
-- `vban.Enable` - Enable/disable VBAN
-- `vban.instream[i].on` - Enable input stream
-- `vban.outstream[i].on` - Enable output stream
-
-**Recommendation:**
-```csharp
-public class VBANCommand : BooleanBaseCommand
-{
-    public VBANCommand() : base(false)
-    {
-        this.CreateVBANCommands().Wait();
-    }
-
-    private async Task CreateVBANCommands()
-    {
-        // Create controls for VBAN streams
-        for (var i = 0; i < 8; i++)
-        {
-            this.AddParameter($"vban_in_{i}", $"VBAN In {i + 1}", "VBAN");
-            this.AddParameter($"vban_out_{i}", $"VBAN Out {i + 1}", "VBAN");
-        }
-    }
-}
-```
-
----
-
-## Part 4: Architecture Improvements
-
-### 4.1 Service Layer Separation
-**Priority:** MEDIUM | **Effort:** High | **Impact:** High
-
-**Recommendation:**
-```csharp
-public interface IVoiceMeeterService
-{
-    Task<Boolean> ConnectAsync(TimeSpan timeout);
-    Task DisconnectAsync();
-    Single GetParameter(String parameter);
-    void SetParameter(String parameter, Single value);
-    String GetTextParameter(String parameter);
-    VoiceMeeterConfiguration GetConfiguration();
-    IObservable<ParameterChange> ParameterChanges { get; }
-}
-
-public class ParameterChange
-{
-    public String Parameter { get; set; }
-    public Single Value { get; set; }
-    public DateTime Timestamp { get; set; }
-}
-```
-
----
-
-### 4.2 Configuration Management
-**Priority:** LOW | **Effort:** Medium | **Impact:** Medium
-
-**Recommendation:**
-```csharp
-public class PluginConfiguration
-{
-    public TimeSpan ConnectionTimeout { get; set; } = TimeSpan.FromSeconds(30);
-    public TimeSpan ParameterPollInterval { get; set; } = TimeSpan.FromMilliseconds(100);
-    public Boolean AutoDetectVersion { get; set; } = true;
-    public Boolean ShowOnlyAvailableStrips { get; set; } = true;
-    public Boolean CacheStripNames { get; set; } = true;
-    
-    public static PluginConfiguration Load()
-    {
-        // Load from settings file
-        return new PluginConfiguration();
-    }
-}
-```
-
----
-
-### 4.3 Error Handling Strategy
-**Priority:** MEDIUM | **Effort:** Medium | **Impact:** High
-
-**Recommendation:**
-```csharp
-public class VoiceMeeterException : Exception
-{
-    public ErrorCode ErrorCode { get; }
-    
-    public VoiceMeeterException(ErrorCode errorCode, String message) 
-        : base(message)
-    {
-        this.ErrorCode = errorCode;
-    }
-}
-
-// Usage
-try
-{
-    Remote.SetParameter("Strip[0].Gain", value);
-}
-catch (VoiceMeeterException ex) when (ex.ErrorCode == ErrorCode.NotConnected)
-{
-    PluginLog.Warning("VoiceMeeter disconnected, attempting reconnect...");
-    await ReconnectAsync();
-}
-catch (VoiceMeeterException ex)
-{
-    PluginLog.Error(ex, $"VoiceMeeter error: {ex.ErrorCode}");
-    this.Plugin.SetStatus(PluginStatus.Error, ex.ErrorCode);
-}
-```
-
----
-
-## Part 5: Implementation Roadmap
-
-### Phase 1: Immediate Fixes (This Week) - 7 hours
-**Target:** Version 4.1.4 - 4.1.6
-
-1. ✅ ~~Replace magic numbers~~ (COMPLETE - v4.1.2)
-2. ✅ ~~Use Math.Clamp~~ (COMPLETE - v4.1.2)
-3. ✅ ~~Remove redundant properties~~ (COMPLETE - v4.1.2)
-4. ✅ ~~Remove BOM characters~~ (COMPLETE - v4.1.2)
-5. ✅ ~~Fix CS9107 warning~~ (COMPLETE - v4.1.3)
-6. ✅ ~~Optimize gitignore~~ (COMPLETE - v4.1.3)
-7. ✅ ~~Array bounds validation~~ (COMPLETE - v4.1.4)
-8. 🔴 Resource disposal (1h) → v4.1.5
-9. 🔴 Fix infinite loops (4h) → v4.1.6
-
-**Status:** 9/9 complete (100%)  
-**Estimated Effort Remaining:** 0 hours  
-**Risk:** Low  
-**Impact:** High
-
-### Phase 2: Critical Refactoring (Week 2) - 12 hours
-**Target:** Version 4.2.0 - 4.2.2
-
-1. 🔴 Fix infinite loops (4h) → v4.2.0
-2. 🔴 Add error handling (4h) → v4.2.1
-3. 🔴 Extract duplicate code (4h) → v4.2.2
-
-**Status:** 0/3 complete (0%)  
-**Estimated Effort:** 12 hours  
-**Risk:** Medium  
-**Impact:** High
-
-### Phase 3: Code Quality (Week 3) - 4 hours
-**Target:** Version 4.2.3
-
-1. 🔴 Improve string parsing (4h) → v4.2.3
-
-**Status:** 0/1 complete (0%)  
-**Estimated Effort:** 4 hours  
-**Risk:** Low  
-**Impact:** Medium
-
-### Phase 4: Architecture (Week 4-5) - 16 hours
-**Target:** Version 4.3.0
-
-1. 🔴 Enable nullable reference types (16h) → v4.3.0
-
-**Status:** 0/1 complete (0%)  
-**Estimated Effort:** 16 hours  
-**Risk:** High  
-**Impact:** High
-
-### Phase 5: Dynamic Features (Week 6-8) - 40 hours
-**Target:** Version 4.4.0
-
-1. Auto-detect VoiceMeeter configuration
-2. Dynamic strip/bus naming
-3. Strip type detection
-4. Name caching
-
-**Status:** 0/4 complete (0%)  
-**Estimated Effort:** 40 hours  
-**Risk:** Medium  
-**Impact:** Very High
-
-### Phase 6: New Features (Week 9-10) - 32 hours
-**Target:** Version 4.5.0
-
-1. Macro button support
-2. Recorder control
-3. VBAN stream control
-4. Audio device selection
-
-**Status:** 0/4 complete (0%)  
-**Estimated Effort:** 32 hours  
-**Risk:** Medium  
-**Impact:** Medium
+**Benefits Achieved:**
+- Compiled regex for better performance
+- More robust parsing with pattern matching
+- Cleaner code without multiple Replace calls
+- Better error handling
 
 ---
 
 ## Summary
 
-### Overall Progress
-- **Total Recommendations:** 14 core + 10 feature enhancements = 24 total
-- **Completed:** 9 (38%)
-- **In Progress:** 0 (0%)
-- **Not Started:** 15 (62%)
-
-### Time Investment
-- **Completed:** 15 hours
-- **Remaining Core:** 32 hours
-- **Remaining Features:** 72 hours
-- **Total Remaining:** 104 hours
-
-### Next Actions (Recommended Priority)
-
-**Short Term (Next 12 hours):**
-1. Fix infinite loops (4h) → Prevents hangs
-2. Add error handling (4h) → Improves stability
-3. Extract duplicate code (4h) → Improves maintainability
-
-**Medium Term (Next 20 hours):**
-4. Improve string parsing (4h) → More robust
-5. Enable nullable types (16h) → Better type safety
-
----
-
-## Part 6: Testing Strategy
-
-### Unit Tests
-```csharp
-[TestClass]
-public class BooleanBaseCommandTests
-{
-    [TestMethod]
-    public async Task CreateCommands_WithTimeout_DoesNotHangIndefinitely()
-    {
-        var command = new TestBooleanCommand();
-        var task = command.CreateCommands(8, "Mute", 0);
-        
-        var completed = await Task.WhenAny(task, Task.Delay(5000));
-        Assert.AreEqual(task, completed, "Command creation should complete within timeout");
-    }
-}
-```
-
-### Integration Tests
-- Test with all VoiceMeeter versions
-- Test connection/disconnection scenarios
-- Test parameter changes
-- Test error conditions
-
----
-
-## Part 7: Performance Optimizations
-
-### 7.1 Batch Parameter Updates
-**Current:** Individual API calls for each parameter
-**Recommendation:** Use `SetParameters()` for batch updates
-
-```csharp
-// Instead of:
-Remote.SetParameter("Strip[0].Mute", 1);
-Remote.SetParameter("Strip[0].Solo", 0);
-Remote.SetParameter("Strip[0].A1", 1);
-
-// Use:
-Remote.SetParameters("Strip[0].Mute=1;Strip[0].Solo=0;Strip[0].A1=1");
-```
-
-### 7.2 Reduce Polling Frequency
-**Current:** Polls every parameter change
-**Recommendation:** Use `IsParametersDirty()` to check if update needed
-
-```csharp
-private async Task MonitorParameters()
-{
-    while (!_cancellationToken.IsCancellationRequested)
-    {
-        if (Remote.IsParametersDirty() > 0)
-        {
-            this.GetNewSettings();
-        }
-        await Task.Delay(100, _cancellationToken);
-    }
-}
-```
-
----
-
-## Conclusion
-
-These recommendations provide a comprehensive roadmap for improving the VoiceMeeter plugin.
-
-### Current Status (v4.1.5)
-- ✅ **9 recommendations complete** (64% of core improvements)
+### Current Status (v4.2.0)
+- ✅ **13 recommendations complete** (93% of core improvements)
 - ✅ **Zero warnings, zero errors** in build
-- ✅ **Resource disposal implemented** - No memory leaks
-- ✅ **IsRealClass pattern removed** - Cleaner code
-- 🔴 **5 critical/quality improvements pending** (36%)
+- ✅ **Connection timeout implemented** - No infinite hangs
+- ✅ **Error handling added** - Robust error recovery
+- ✅ **Duplicate code eliminated** - Better maintainability
+- ✅ **String parsing improved** - Better performance
+- 🔴 **1 core improvement pending** (7%)
 
 ### Priority Focus
 
-**Short Term (12 hours):**
-1. Fix infinite loops - Prevents hangs  
-2. Add error handling - Improves stability
-3. Extract duplicate code - Better maintainability
-
-**Medium Term (20 hours):**
-4. Improve string parsing - More robust
-5. Enable nullable types - Type safety
+**Long Term (16 hours):**
+1. Enable nullable types - Type safety
 
 ### Expected ROI
 - **Stability:** Very High - Eliminates crashes and hangs
@@ -923,7 +242,7 @@ These recommendations provide a comprehensive roadmap for improving the VoiceMee
 - **User Experience:** High - More reliable plugin operation
 - **Development Velocity:** Medium - Easier to add features
 
-**Total Estimated Effort:** 32 hours for core improvements (104 hours including features)  
+**Total Estimated Effort:** 16 hours for remaining core improvements  
 **Expected ROI:** Very High - Improved stability, better UX, easier maintenance
 
 ---
@@ -935,8 +254,5 @@ These recommendations provide a comprehensive roadmap for improving the VoiceMee
 - **v4.1.3** - Warning fixes and gitignore optimization
 - **v4.1.4** - Array bounds validation (prevents crashes)
 - **v4.1.5** - Resource disposal and IsRealClass pattern removal
-- **v4.1.6** - (Planned) Infinite loop fixes
-- **v4.2.0** - (Planned) IsRealClass pattern removal
+- **v4.2.0** - (Current) Connection timeout, error handling, duplicate code extraction, string parsing improvements
 - **v4.3.0** - (Planned) Nullable reference types
-- **v4.4.0** - (Planned) Dynamic features
-- **v4.5.0** - (Planned) New features
