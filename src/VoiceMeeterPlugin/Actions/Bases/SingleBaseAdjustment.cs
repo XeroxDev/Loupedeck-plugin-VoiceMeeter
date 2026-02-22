@@ -53,11 +53,10 @@
             for (var hi = 0; hi < stripCount; hi++)
             {
                 var groupName = this.GetGroupName(hi);
-                var actionName = this.GetActionName(hi);
                 this.AddParameter(
                     GetActionParameterName(hi, cmd),
                     this.DisplayName,
-                    $"{groupName} > {actionName}"
+                    groupName
                 );
             }
 
@@ -66,20 +65,22 @@
 
         private String GetGroupName(Int32 index)
         {
+            var label = Remote.GetTextParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].Label");
+            
+            String defaultName;
             if (this.IsStrip)
             {
                 var hwCount = VoiceMeeterHelper.GetHardwareInputCount();
-                return index < hwCount 
+                defaultName = index < hwCount 
                     ? $"Hardware Input #{index + 1}" 
                     : $"Virtual Input #{index + 1 - hwCount}";
             }
-            return $"Bus {(char)('A' + index)}";
-        }
-
-        private String GetActionName(Int32 index)
-        {
-            var label = Remote.GetTextParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].Label");
-            return String.IsNullOrEmpty(label) ? this.GetGroupName(index) : label;
+            else
+            {
+                defaultName = $"Bus {(char)('A' + index)}";
+            }
+            
+            return !String.IsNullOrEmpty(label) && label != defaultName ? label : defaultName;
         }
 
         private async Task<Boolean> WaitForConnection()
