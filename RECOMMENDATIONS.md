@@ -19,7 +19,7 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 | 6 | Optimize gitignore patterns | 4.1.3 | In place | |
 | 7 | Add array bounds validation | 4.1.4 | Replaced | `GetButton` is gone; actions look up bindings in a dictionary and ignore unknown ids. |
 | 8 | Implement IDisposable for resource cleanup | 4.1.5 | Replaced | Base classes dispose their state-manager subscriptions in `OnUnload`; `StopService()` disposes the pollers. |
-| 9 | Remove IsRealClass dead code pattern | 4.1.5 | In place | Kept through the merge; the replacement `IsEnabled` flag was removed with the timeout (#10). |
+| 9 | Remove IsRealClass dead code pattern | 4.1.5 | In place | Kept through the merge. The base-class `IsEnabled` flag was removed with the timeout (#10). The Potato-only actions (FX1/FX2, EQ Gain 3) still set `IsEnabled = false` on other editions, which now uses the Loupedeck SDK's own property and shows the action as disabled. |
 | 10 | Add connection timeout (30s) to prevent hangs | 4.2.0 | Replaced | Would have disabled actions permanently when VoiceMeeter started late. `CreateCommands` now waits without blocking, and the reconnect loop handles late starts and restarts. |
 | 11 | Wrap Remote API calls in try-catch blocks | 4.2.0 | Replaced | Reads happen in the state manager, which drops the session and reconnects on failure. Writes from base classes are not wrapped. See #24. |
 | 12 | Extract duplicate code in GetNewSettings() | 4.2.0 | Replaced | `GetNewSettings()` is gone; refresh logic lives in the state manager. |
