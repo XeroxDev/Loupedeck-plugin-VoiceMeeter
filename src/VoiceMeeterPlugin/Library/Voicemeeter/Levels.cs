@@ -25,8 +25,9 @@
         private readonly Object _channelLock = new();
         private IDisposable _timerSubscription;
         private List<Single> _oldValues;
+        private Boolean _disposed;
 
-        public Levels(Int32 milliseconds = 20)
+        public Levels(Int32 milliseconds = 75)
         {
             this._channels = [];
             this._timer = Observable.Interval(TimeSpan.FromMilliseconds(milliseconds)).Select(_ => 1);
@@ -48,20 +49,27 @@
         private void Watch() =>
             this._timerSubscription = this._timer.Subscribe(_ =>
             {
+                if (this._disposed)
+                {
+                    return;
+                }
+
                 lock (this._channelLock)
                 {
                     if (this._channels.Count == 0)
                     {
                         return;
                     }
+
                     var values = new List<Single>(this._channels.Count);
                     values.AddRange(this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
-                    
-                    if (this._oldValues != null && (this._oldValues.SequenceEqual(values) || this._oldValues.Sum() == values.Sum()))
+
+                    // Only notify when the actual level set changed.
+                    if (this._oldValues != null && this._oldValues.SequenceEqual(values))
                     {
                         return;
-                    } 
-                    
+                    }
+
                     this._oldValues = values;
                     this.Notify(values.ToArray());
                 }
@@ -85,7 +93,11 @@
             }
         }
 
-        public void Dispose() => this._timerSubscription?.Dispose();
+        public void Dispose()
+        {
+            this._disposed = true;
+            this._timerSubscription?.Dispose();
+        }
 
         private sealed class Unsubscriber(List<IObserver<Single[]>> observers, IObserver<Single[]> observer) : IDisposable
         {

@@ -1,247 +1,157 @@
-﻿namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
+namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 {
-    using System.Reactive.Linq;
-    using System.Reactive.Subjects;
-
-    using Extensions;
-
     using Helpers;
 
     using Library.Voicemeeter;
 
     using Services;
 
-    public abstract class SingleBaseAdjustment : PluginDynamicAdjustment, IDisposable
+    public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
     {
-        private const Int32 CONNECTION_TIMEOUT_SECONDS = 30;
-
-        private AdjustmentItem[] Actions { get; set; }
+        private readonly List<String> _actionParameters = [];
+        private readonly List<IDisposable> _subscriptions = [];
+        private readonly Dictionary<String, VoiceMeeterStateManager.AdjustmentBinding> _bindings = new(StringComparer.Ordinal);
         private VoiceMeeterService VmService { get; }
-        private String Command { get; set; }
-        private Subject<Boolean> OnDestroy { get; } = new();
         private Int32 Offset { get; set; }
         private Boolean IsStrip { get; }
         private Int32 MaxValue { get; }
         private Int32 MinValue { get; }
         private Int32 ScaleFactor { get; }
-        protected Boolean Loaded { get; set; }
-        protected new Boolean IsEnabled { get; set; } = true;
 
         public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = 0,
             Int32 maxValue = 10, Int32 scaleFactor = 1) : base(hasRestart)
         {
+            base.IsWidget = true;
             this.IsStrip = isStrip;
+
             this.MinValue = minValue;
             this.MaxValue = maxValue;
             this.ScaleFactor = scaleFactor;
+
+
             this.VmService = VoiceMeeterService.Instance;
         }
 
         public async Task CreateCommands(Int32 stripCount, String cmd, Int32 offset, String displayName = null)
         {
-            this.Command = cmd;
             this.Offset = offset;
             this.DisplayName = displayName ?? cmd;
-            if (!await this.WaitForConnection())
+
+            while (!this.VmService.Connected)
             {
-                PluginLog.Error($"Failed to connect to VoiceMeeter for {this.DisplayName}");
-                this.IsEnabled = false;
-                return;
+                await Task.Delay(1000).ConfigureAwait(false);
             }
 
-            this.Actions = new AdjustmentItem[stripCount];
             for (var hi = 0; hi < stripCount; hi++)
             {
-                var groupName = this.GetGroupName(hi);
+                var parameterKey = GetActionParameterName(hi, cmd);
+                var binding = this.VmService.StateManager.CreateAdjustmentBinding(this.IsStrip, cmd, this.Offset, hi, this.DisplayName, this.MinValue, this.MaxValue, this.ScaleFactor);
+                this._actionParameters.Add(parameterKey);
+                this._bindings[parameterKey] = binding;
+
+                var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
+
+                this.VmService.StateManager.RegisterAdjustmentTarget(binding);
+
                 this.AddParameter(
-                    GetActionParameterName(hi, cmd),
+                    parameterKey,
                     this.DisplayName,
                     groupName
                 );
-            }
-
-            this.GetNewSettings();
-        }
-
-        private String GetGroupName(Int32 index)
-        {
-            var label = Remote.GetTextParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].Label");
-            
-            String defaultName;
-            if (this.IsStrip)
-            {
-                var hwCount = VoiceMeeterHelper.GetHardwareInputCount();
-                defaultName = index < hwCount 
-                    ? $"Hardware Input #{index + 1}" 
-                    : $"Virtual Input #{index + 1 - hwCount}";
-            }
-            else
-            {
-                defaultName = $"Bus {(char)('A' + index)}";
-            }
-            
-            return !String.IsNullOrEmpty(label) && label != defaultName ? label : defaultName;
-        }
-
-        private async Task<Boolean> WaitForConnection()
-        {
-            var timeout = TimeSpan.FromSeconds(CONNECTION_TIMEOUT_SECONDS);
-            var cts = new CancellationTokenSource(timeout);
-            try
-            {
-                while (!this.VmService.Connected)
-                {
-                    if (cts.Token.IsCancellationRequested)
-                    {
-                        return false;
-                    }
-                    await Task.Delay(1000, cts.Token);
-                }
-                return true;
-            }
-            catch (OperationCanceledException)
-            {
-                return false;
-            }
-        }
-
-        private static String GetActionParameterName(Int32 stripNumber, String cmd) => $"VM-Strip{stripNumber}-{cmd}";
-
-        private void GetNewSettings()
-        {
-            try
-            {
-                for (var hiIndex = 0; hiIndex < this.Actions.Length; hiIndex++)
-                {
-                    var oldItem = this.Actions[hiIndex] ?? new AdjustmentItem();
-                    var param = $"{(this.IsStrip ? "Strip" : "Bus")}[{hiIndex + this.Offset}]";
-
-                    var newItem = new AdjustmentItem
-                    {
-                        Value = (Int32)(Remote.GetParameter($"{param}.{this.Command}") * this.ScaleFactor),
-                        Name = Remote.GetTextParameter($"{param}.Label"),
-                        IsMuted = Remote.GetParameter($"{param}.Mute") > 0,
-                    };
-
-                    this.Actions[hiIndex] = newItem;
-
-                    if (this.Loaded && (oldItem.Value != newItem.Value || oldItem.Name != newItem.Name || oldItem.IsMuted != newItem.IsMuted))
-                    {
-                        this.AdjustmentValueChanged(GetActionParameterName(hiIndex, this.Command));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                PluginLog.Error(ex, $"Error updating settings for {this.DisplayName}");
             }
         }
 
         protected override Boolean OnLoad()
         {
-            this.Loaded = true;
-            if (this.IsEnabled)
+            foreach (var actionParameter in this._actionParameters)
             {
-                this.VmService.Parameters
-                    .TakeUntil(this.OnDestroy)
-                    .Subscribe(_ => this.GetNewSettings());
+                var binding = this._bindings[actionParameter];
+                this._subscriptions.Add(
+                    this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged(actionParameter))
+                );
             }
+
             return base.OnLoad();
         }
 
         protected override Boolean OnUnload()
         {
-            this.OnDestroy.OnNext(true);
-            this.Dispose();
-            return base.OnUnload();
-        }
+            foreach (var subscription in this._subscriptions)
+            {
+                subscription.Dispose();
+            }
 
-        public void Dispose()
-        {
-            this.OnDestroy?.Dispose();
-            GC.SuppressFinalize(this);
+            this._subscriptions.Clear();
+            return base.OnUnload();
         }
 
         protected override void RunCommand(String actionParameter)
         {
-            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
+            if (String.IsNullOrEmpty(actionParameter))
             {
                 return;
             }
 
-            try
+            if (!this._bindings.TryGetValue(actionParameter, out var binding))
             {
-                var index = this.GetButton(actionParameter);
-
-                if (index == -1)
-                {
-                    return;
-                }
-
-                Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}", 0);
-                this.AdjustmentValueChanged(actionParameter);
+                return;
             }
-            catch (Exception ex)
+
+            var snapshot = this.VmService.StateManager.GetChannelSnapshot(binding);
+            if (snapshot is null)
             {
-                PluginLog.Error(ex, $"Error running command for {this.DisplayName}");
+                return;
             }
+
+            Remote.SetParameter(binding.Api, 0);
+            this.VmService.StateManager.UpdateAdjustmentTargetState(binding, 0, snapshot.IsMuted, snapshot.Label);
+            this.AdjustmentValueChanged(actionParameter);
         }
 
         protected override void ApplyAdjustment(String actionParameter, Int32 diff)
         {
-            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
+            if (String.IsNullOrEmpty(actionParameter))
             {
                 return;
             }
 
-            try
+            if (!this._bindings.TryGetValue(actionParameter, out var binding))
             {
-                var index = this.GetButton(actionParameter);
-
-                if (index == -1 || this.Actions[index] is null)
-                {
-                    return;
-                }
-
-                var newVal = Math.Clamp(this.Actions[index].Value + diff, this.MinValue, this.MaxValue);
-
-                Remote.SetParameter($"{(this.IsStrip ? "Strip" : "Bus")}[{index + this.Offset}].{this.Command}",
-                    newVal / this.ScaleFactor);
-
-                this.AdjustmentValueChanged(actionParameter);
+                return;
             }
-            catch (Exception ex)
+
+            var snapshot = this.VmService.StateManager.GetChannelSnapshot(binding);
+            if (snapshot is null)
             {
-                PluginLog.Error(ex, $"Error applying adjustment for {this.DisplayName}");
+                return;
             }
+
+            var newVal = (Int32)snapshot.Value + diff;
+            if (newVal < this.MinValue)
+            {
+                newVal = this.MinValue;
+            }
+            else if (newVal > this.MaxValue)
+            {
+                newVal = this.MaxValue;
+            }
+
+            var normalizedValue = (Single)newVal / this.ScaleFactor;
+            Remote.SetParameter(binding.Api, normalizedValue);
+            this.VmService.StateManager.UpdateAdjustmentTargetState(binding, normalizedValue, snapshot.IsMuted, snapshot.Label);
+            this.AdjustmentValueChanged(actionParameter);
         }
 
         protected override BitmapImage GetAdjustmentImage(String actionParameter, PluginImageSize imageSize)
         {
-            if (!this.IsEnabled || String.IsNullOrEmpty(actionParameter))
+            if (String.IsNullOrEmpty(actionParameter))
             {
                 return null;
             }
 
-            try
-            {
-                var index = this.GetButton(actionParameter);
-
-                if (this.Actions[index] is null || index == -1)
-                {
-                    return base.GetAdjustmentImage(actionParameter, imageSize);
-                }
-
-                var (value, name, isMuted) = this.Actions[index];
-                var backgroundColor = !isMuted ? this.Actions[index].Value > 0 ? ColorHelper.Danger : ColorHelper.Active : ColorHelper.Inactive;
-
-                return DrawingHelper.DrawVolumeBar(imageSize, backgroundColor.ToBitmapColor(), BitmapColor.White, value, this.MinValue, this.MaxValue, this.ScaleFactor, this.Command, name);
-            }
-            catch (Exception ex)
-            {
-                PluginLog.Error(ex, $"Error getting adjustment image for {this.DisplayName}");
-                return null;
-            }
+            return this._bindings.TryGetValue(actionParameter, out var binding)
+                ? this.VmService.StateManager.GetAdjustmentImage(binding, imageSize)
+                : null;
         }
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) => this.GetAdjustmentImage(actionParameter, imageSize);
@@ -250,32 +160,7 @@
 
         protected override Double? GetAdjustmentMaxValue(String actionParameter) => this.MaxValue;
 
-        private Int32 GetButton(String actionParameter)
-        {
-            var number = actionParameter.Replace("VM-Strip", "").Replace($"-{this.Command}", "");
+        private static String GetActionParameterName(Int32 stripNumber, String cmd) => $"VM-Strip{stripNumber}-{cmd}";
 
-            if (Int32.TryParse(number, out var index))
-            {
-                return index;
-            }
-            else
-            {
-                return -1;
-            }
-        }
-
-        private class AdjustmentItem
-        {
-            public Single Value { get; set; }
-            public String Name { get; set; }
-            public Boolean IsMuted { get; set; }
-
-            public void Deconstruct(out Single value, out String name, out Boolean isMuted)
-            {
-                value = this.Value;
-                name = this.Name;
-                isMuted = this.IsMuted;
-            }
-        }
     }
 }

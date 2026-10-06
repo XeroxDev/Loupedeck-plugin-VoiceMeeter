@@ -167,3 +167,6 @@ FodyWeavers.xsd
 
 # Local plugin development
 .editorconfig
+!.idea/codeStyles
+!.idea/runConfigurations
+.dotnet
