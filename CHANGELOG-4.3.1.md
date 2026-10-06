@@ -1,5 +1,7 @@
 # Changelog for v4.3.1
 
+> **Note (2026-10-06):** This fork merged upstream XeroxDev v4.2.0 after this release. Upstream's v4.2.0 is a different release from this fork's 4.2.0. Since the merge, the `IDisposable` implementations and the `IsEnabled` flag described below have been removed: actions now dispose their state-manager subscriptions on unload. The action grouping and the `isRealClass` removal are still current. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the current status of each change.
+
 ## Features
 
 * **Improved Action Grouping**: Actions now grouped by Hardware Input #N / Virtual Input #N / Bus A-H to match VoiceMeeter UI layout

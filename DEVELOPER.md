@@ -9,61 +9,86 @@
 - [Testing](#testing)
 - [Packaging](#packaging)
 
+For class-level details, see [API.md](API.md).
+
 ## Architecture Overview
 
-This plugin integrates Loupedeck hardware controllers with VoiceMeeter audio mixing software using:
-- **Loupedeck Plugin API** - Provides device integration
-- **VoiceMeeter Remote API** - Controls VoiceMeeter application
-- **Reactive Extensions** - Handles real-time parameter updates
+This plugin connects Loupedeck devices to VoiceMeeter using:
+- **Loupedeck Plugin API** - Device integration (actions, adjustments, images)
+- **VoiceMeeter Remote API** - Reads and writes VoiceMeeter parameters through `VoicemeeterRemote64.dll`
+- **Reactive Extensions** - Timers for the parameter and level pollers
 
-### Key Design Patterns
-- **Base Class Pattern** - Abstract base classes for commands and adjustments
-- **Service Pattern** - VoiceMeeterService manages connection and state
-- **Observer Pattern** - Reactive streams for parameter changes
+### How it fits together
+
+```
+VoiceMeeterApplication ──StartService──▶ VoiceMeeterService ──▶ VoiceMeeterStateManager
+                                                                  │  connection + reconnect loop
+                                                                  │  Parameters poller (50 ms)
+                                                                  │  Levels poller (75 ms)
+                                                                  │  cached snapshots + images
+                                                                  ▼
+             Actions (BooleanBaseCommand, SingleBaseAdjustment, RawCommand, …)
+             register bindings ─▶ subscribe ─▶ read cached state/images
+```
+
+1. **Startup** - `VoiceMeeterApplication`'s constructor calls `VoiceMeeterService.Instance.StartService(this)`. The state manager makes one connection attempt and then starts a background reconnect loop. It does not launch VoiceMeeter.
+2. **Polling** - While connected, the `Parameters` poller checks `IsParametersDirty()` every 50 ms, and the `Levels` poller reads every registered level channel every 75 ms. When something changed, the state manager re-reads its bound parameters, updates its cache, re-renders images for changed entries and notifies subscribers.
+3. **Actions** - Each action creates a *binding* for every parameter it shows, registers it with the state manager and subscribes for changes. Drawing and display names come from the cache, so actions don't call VoiceMeeter on redraw. When the user presses a button or turns a dial, the action writes to VoiceMeeter and updates the cache immediately.
+4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws, the session is dropped. The reconnect loop retries after 1 s, doubling up to 30 s. Actions keep their bindings and update when the connection returns.
+5. **Shutdown** - `VoiceMeeterPlugin.Unload()` calls `StopService()`, which stops reconnecting, disposes the pollers and clears all cached state.
+
+### Key design patterns
+- **Base classes** - `SingleBaseCommand`, `BooleanBaseCommand` and `SingleBaseAdjustment` cover most actions
+- **Singleton service** - `VoiceMeeterService.Instance` owns one `VoiceMeeterStateManager`
+- **Central state cache** - Actions observe cached snapshots rather than polling VoiceMeeter themselves
 
 ## Project Structure
 
 ```
-src/VoiceMeeterPlugin/
-├── Actions/              # User-facing actions
-│   ├── Bases/           # Abstract base classes
-│   │   ├── BooleanBaseCommand.cs
-│   │   ├── SingleBaseAdjustment.cs
-│   │   └── SingleBaseCommand.cs
-│   └── *.cs             # Concrete action implementations
-├── Enums/               # Enumeration types
-├── Extensions/          # Extension methods
-├── Helpers/             # Utility classes
-├── Library/             # VoiceMeeter API wrapper
-│   └── Voicemeeter/
-├── Resources/           # Images and assets
-├── Services/            # Background services
-├── metadata/            # Plugin metadata
-├── VoiceMeeterApplication.cs
-└── VoiceMeeterPlugin.cs
+scripts/
+└── build-package-verify.ps1   # Release build + pack + verify
+src/
+├── Directory.Build.props      # Output paths (bin/ and obj/ at repo root)
+├── VoiceMeeterPlugin.sln
+└── VoiceMeeterPlugin/
+    ├── Actions/               # User-facing actions
+    │   ├── Bases/             # Abstract base classes
+    │   │   ├── BooleanBaseCommand.cs
+    │   │   ├── SingleBaseAdjustment.cs
+    │   │   └── SingleBaseCommand.cs
+    │   └── *.cs               # Concrete actions
+    ├── Enums/                 # ErrorCode
+    ├── Extensions/            # Extension methods
+    ├── Helpers/               # Drawing, colours, logging, channel counts
+    ├── Library/Voicemeeter/   # VoiceMeeter Remote API wrapper and pollers
+    ├── Properties/            # launchSettings.json (debug profile)
+    ├── Services/
+    │   ├── VoiceMeeterService.cs
+    │   └── VoiceMeeterStateManager.cs
+    ├── metadata/              # LoupedeckPackage.yaml
+    ├── VoiceMeeterApplication.cs
+    └── VoiceMeeterPlugin.cs
 ```
 
 ## Building the Plugin
 
 ### Prerequisites
 - .NET 8.0 SDK
-- Loupedeck software installed
-- VoiceMeeter installed (for testing)
+- Logi Options+ / Loupedeck software (Logi Plugin Service)
+- VoiceMeeter (Standard, Banana or Potato) for testing
 
-### Build Commands
+### Build commands
 ```bash
-# Restore dependencies
-dotnet restore src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj
-
-# Build
 dotnet build src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj
-
-# Build output location
-src/bin/Debug/
 ```
 
-### Post-Build
-The project automatically creates a `.link` file in the Loupedeck plugins directory pointing to the build output for hot-reload during development.
+Output goes to `bin/Debug/` (or `bin/Release/`) at the repository root. `Directory.Build.props` resolves these paths from its own location, so building the project directly works the same as building the solution.
+
+### Post-build
+The build:
+- Creates the Logi plugin directory if it doesn't exist
+- Writes `VoiceMeeterPlugin.link` there, containing the absolute path of the build output, so the plugin service loads your build
+- Copies `metadata/` into the output
 
 ## Development Setup
 
@@ -73,138 +98,143 @@ The project automatically creates a `.link` file in the Loupedeck plugins direct
    cd Loupedeck-plugin-VoiceMeeter
    ```
 
-2. **Open in IDE**
+2. **Open in an IDE**
    ```bash
    # Visual Studio
    start src/VoiceMeeterPlugin.sln
-   
+
    # VS Code
    code .
    ```
 
 3. **Build and test**
    - Build the project
-   - Restart Loupedeck service to load plugin
-   - Check logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`
+   - Restart the Logi Plugin Service to load the plugin
+   - Check logs in `%LocalAppData%\Logi\LogiPluginService\Logs\`
 
 ## Plugin Components
 
-### Base Classes
+### Base classes
 
-#### SingleBaseCommand
-Abstract base for simple button commands.
-```csharp
-public abstract class SingleBaseCommand(
-    String actionName, 
-    String description, 
-    String groupName, 
-    Action action
-) : PluginDynamicCommand
-```
+| Class | Use for | Constructor |
+|---|---|---|
+| `SingleBaseCommand` | Push buttons that run one action | `(actionName, description, groupName, action)` |
+| `BooleanBaseCommand` | On/off toggles per strip or bus | `(isStrip, activeColor?, inactiveColor?)` |
+| `SingleBaseAdjustment` | Dials per strip or bus | `(hasRestart, isStrip, minValue = 0, maxValue = 10, scaleFactor = 1)` |
 
-#### BooleanBaseCommand
-Abstract base for toggle/state commands (mute, solo, etc.).
-```csharp
-public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
-```
+Toggles and adjustments call `CreateCommands(...)` in their constructor. It waits for the connection without blocking, then creates one parameter per channel.
 
-#### SingleBaseAdjustment
-Abstract base for dial/knob adjustments (volume, gain, etc.).
-```csharp
-public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
-```
+Actions are grouped in the action list by channel: the user's label from VoiceMeeter, or `Hardware Input #N`, `Virtual Input #N` or `Bus A`/`B`/… if it has none.
 
-### Creating New Actions
+### Creating new actions
 
-**Example: New Command**
+**Push button**
 ```csharp
 public class MyCommand : SingleBaseCommand
 {
     public MyCommand() : base(
         "My Action",           // Display name
-        "Does something cool", // Description
-        "Special",            // Group name
-        () => Remote.DoSomething()
-    ) { }
-}
-```
-
-**Example: New Adjustment**
-```csharp
-public class MyAdjustment : SingleBaseAdjustment
-{
-    public MyAdjustment() : base(
-        hasReset: true,
-        isRealClass: true,
-        isStrip: true,
-        minValue: 0,
-        maxValue: 100
+        "Does something",      // Description
+        "Special",             // Group name
+        Remote.Show            // Action to run
     )
     {
-        this.CreateCommands(8, "MyParam", 0, "My Control").Wait();
     }
 }
 ```
 
-### VoiceMeeter Integration
-
-The `Remote` class provides VoiceMeeter API access:
+**Toggle for every strip**
 ```csharp
-// Get parameter
-var value = Remote.GetParameter("Strip[0].Gain");
-
-// Set parameter
-Remote.SetParameter("Strip[0].Mute", 1);
-
-// Get text parameter
-var name = Remote.GetTextParameter("Strip[0].Label");
-
-// Execute macro
-Remote.Load("path/to/settings.xml");
+public class MyToggleCommand : BooleanBaseCommand
+{
+    public MyToggleCommand() : base(isStrip: true) =>
+        this.CreateCommands(
+            VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+            "Mono",   // Strip[n].Mono
+            0         // offset: first channel index
+        ).ConfigureAwait(false);
+}
 ```
+
+**Dial for hardware inputs**
+```csharp
+public class MyAdjustment : SingleBaseAdjustment
+{
+    public MyAdjustment() : base(
+        hasRestart: true,
+        isStrip: true,
+        minValue: 0,
+        maxValue: 100,
+        scaleFactor: 10   // VoiceMeeter value = dial value / 10
+    ) =>
+        this.CreateCommands(VoiceMeeterHelper.GetHardwareInputCount(), "Comp", 0, "Compressor")
+            .ConfigureAwait(false);
+}
+```
+
+Use `offset` to start at a later channel, for example `VoiceMeeterHelper.GetHardwareInputCount()` to cover only the virtual inputs.
+
+### Reading and writing VoiceMeeter directly
+
+Actions normally go through the state manager. For one-off calls, `Remote` gives direct access:
+```csharp
+var value = Remote.GetParameter("Strip[0].Gain");
+Remote.SetParameter("Strip[0].Mute", 1);
+var name = Remote.GetTextParameter("Strip[0].Label");
+Remote.SetParameters("Strip[0].Mute = 1; Bus[0].Mono = 0");  // script
+Remote.Load(@"C:\path\to\settings.xml");
+```
+
+If you write directly, the state manager will pick up the change on its next poll (within ~50 ms).
 
 ## Testing
 
-### Manual Testing
+### Manual testing
 1. Build the plugin
-2. Restart Loupedeck service
-3. Open Loupedeck configuration
-4. Add plugin actions to device
-5. Test with VoiceMeeter running
+2. Restart the Logi Plugin Service
+3. Add actions to the device
+4. Test with VoiceMeeter running
+
+### Connection scenarios to check
+- Plugin starts before VoiceMeeter - actions should appear once VoiceMeeter starts
+- VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~30 s)
+- Switching VoiceMeeter edition (Banana/Potato) - channel counts come from the edition detected at startup, so restart the plugin service
 
 ### Debugging
-- Check logs in `%LocalAppData%\Logi\LogiPluginService\Logs\`
-- Use `PluginLog.Info()`, `PluginLog.Warning()`, `PluginLog.Error()`
-- Attach debugger to `DotNet8PluginHost.exe`
+- Logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`. Connection events are logged with `VM connect:`, `VM login:`, `VM reconnect loop:` and `VM sync:` prefixes.
+- Use `PluginLog.Verbose/Info/Warning/Error`
+- Start `LogiPluginService.exe` under the debugger with the "Logi Plugin Service" profile in `Properties/launchSettings.json`, or attach to the running plugin host process
 
-### Common Issues
-- **Plugin not loading**: Check for compilation errors
-- **Actions not appearing**: Ensure classes are public and not abstract
-- **VoiceMeeter not responding**: Verify VoiceMeeter is running
+### Common issues
+- **Plugin not loading** - Check the build and that the `.link` file points at your output folder
+- **Actions not appearing** - Classes must be `public` and not `abstract`. Per-channel actions only appear after the first successful connection to VoiceMeeter.
+- **Buttons not updating** - Check the logs for disconnect/reconnect messages
 
 ## Packaging
 
-### Create Release Package
+### Scripted (recommended)
+```powershell
+./scripts/build-package-verify.ps1
+```
+Builds Release, packs `bin/Release` into `artifacts/VoiceMeeterPlugin-<version>.lplug4` and verifies it. Requires `logiplugintool` installed as a .NET tool (`%USERPROFILE%\.dotnet\tools\logiplugintool.exe`). The version is read from `<Version>` in the `.csproj`.
+
+### Manual
 ```bash
-# Using Loupedeck tool
-cd "C:\Program Files\Logi\LogiPluginService"
-LogiPluginTool.exe pack "path\to\src\bin\Debug" "path\to\output.lplug4"
+logiplugintool pack bin/Release VoiceMeeterPlugin.lplug4
+logiplugintool verify VoiceMeeterPlugin.lplug4
+logiplugintool install VoiceMeeterPlugin.lplug4
 ```
 
-### Install Package
-```bash
-LogiPluginTool.exe install "path\to\VoiceMeeterPlugin.lplug4"
-```
-
-### Verify Package
-```bash
-LogiPluginTool.exe verify "path\to\VoiceMeeterPlugin.lplug4"
-```
+### Versioning
+The version appears in three places, which must match:
+- `src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj` (`AssemblyVersion`, `FileVersion`, `Version`, `PackageVersion`)
+- `src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml` (`version`)
+- `.release-please-manifest.json`
 
 ## Supported Devices
 
 Currently supports:
-- Loupedeck CT Family
+- Loupedeck CT family
 
 To add more devices, update `metadata/LoupedeckPackage.yaml`:
 ```yaml
@@ -217,7 +247,7 @@ supportedDevices:
 
 ## Contributing
 
-### Commit Convention
+### Commit convention
 This project uses [Conventional Commits](https://www.conventionalcommits.org/):
 ```
 feat: add new strip control
@@ -226,16 +256,16 @@ docs: update API documentation
 chore: update dependencies
 ```
 
-### Pull Request Process
+### Pull request process
 1. Fork the repository
-2. Create feature branch
-3. Make changes following conventions
-4. Test thoroughly
-5. Submit PR with clear description
+2. Create a feature branch
+3. Make changes following the conventions
+4. Test, including the connection scenarios above
+5. Submit a PR with a clear description
 
 ## Resources
 
 - [Loupedeck Plugin API Documentation](https://developer.loupedeck.com/)
 - [VoiceMeeter API Documentation](https://voicemeeter.com/developer.htm)
 - [Project Issues](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/issues)
-- [Discord Support](https://s.tswi.me/discord)
+- [Discord Support](https://x.xeroxdev.de/s/discord)

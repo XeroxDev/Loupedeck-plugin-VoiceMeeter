@@ -1,5 +1,7 @@
 # Release Summary: v4.1.1 to v4.3.1
 
+> **Note (2026-10-06):** This fork merged upstream XeroxDev v4.2.0 after this release. Upstream's v4.2.0 is a different release from this fork's 4.2.0. Several changes described below were in code that the merge replaced with the shared `VoiceMeeterStateManager`: the connection timeout, `IsEnabled`, `IDisposable` on the base classes, `GetButton()` validation, `UpdateState()`/`GetNewSettings()`, regex parsing, and the `VoiceMeeterService` validation. The action grouping (4.3.1), Level Display presets (4.3.0), version configuration (4.2.1) and `Levels` thread lock (4.2.2) are still current. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the status of each change.
+
 ## Overview
 This summary covers all changes from version 4.1.1 through 4.3.1, representing a comprehensive refactoring and improvement effort focused on code quality, stability, and user experience.
 

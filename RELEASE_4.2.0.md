@@ -1,5 +1,7 @@
 # Version 4.2.0 Release Summary
 
+> **Note (2026-10-06):** This fork merged upstream XeroxDev v4.2.0 after this release. Upstream's v4.2.0 is a different release from this fork's 4.2.0. All four changes described below (connection timeout, try/catch wrapping, `UpdateState()` extraction, regex parsing) were in code that the merge replaced with the shared `VoiceMeeterStateManager`. The 30-second timeout no longer exists; the plugin now waits for VoiceMeeter and reconnects automatically. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md) and [DEVELOPER.md](DEVELOPER.md#architecture-overview).
+
 ## Overview
 This release completes 4 critical refactoring recommendations, bringing the plugin to 93% completion of core improvements (13 of 14 recommendations).
 
