@@ -216,7 +216,8 @@ public sealed class VoiceMeeterStateManager : IDisposable
 - While disconnected, retries after 1 s, doubling the wait up to 10 s
 - The wait only resets to 1 s after a session that stayed connected for at least 10 s, so a connection that drops straight after connecting can't cause a tight reconnect loop. Reconnect signals raised while waiting are absorbed rather than triggering an immediate retry.
 - While connected, a negative result from the parameter poller counts as a failure. After 3 failures in a row the session is dropped and the reconnect loop starts. Failures during the first 5 s after connecting are ignored.
-- An exception while refreshing cached state drops the session only if `Remote.IsServerAvailable()` says VoiceMeeter is unreachable. Otherwise (e.g. a faulty subscriber callback) it is logged, at most once a minute with a count of suppressed failures, and the session is kept.
+- An exception while refreshing cached state drops the session only if `Remote.IsServerAvailable()` says VoiceMeeter is unreachable. Otherwise (e.g. a faulty subscriber callback) it is logged, at most once a minute with a count of suppressed failures (`Helpers/RateLimitedLog`), and the session is kept.
+- Each parameter refresh reads every channel label at most once and shares it between the bindings on that channel.
 - Logging stays quiet while VoiceMeeter is not running: the first failed attempt is logged, then a reminder every 5 minutes. A dropped session logs how long it lasted.
 
 **Bindings:** a binding describes one thing an action displays. Its `StateKey` identifies the cached snapshot, so actions bound to the same parameter share one snapshot.
@@ -254,12 +255,15 @@ public static class Remote
 
 **Connection:**
 ```csharp
-Task<IDisposable> Initialize(RunVoicemeeterParam voicemeeterType, ClientApplication application) // detects the installed edition, loads the DLL, logs in; null if VoiceMeeter is unavailable
+Task<IDisposable> Initialize(RunVoicemeeterParam voicemeeterType, ClientApplication application) // detects the installed edition, loads the DLL, logs in, then switches to the running edition; null if VoiceMeeter is unavailable
 Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean startIfMissing = true)
 void Logout()
 Boolean IsServerAvailable()          // whether the open session can reach a running VoiceMeeter
-RunVoicemeeterParam Version { get; set; } // detected edition
+Boolean TryGetRunningVersion(out RunVoicemeeterParam version) // edition of the running VoiceMeeter (VBVMR_GetVoicemeeterType)
+RunVoicemeeterParam Version { get; set; } // edition in use
 ```
+
+**Edition:** the first `Initialize()` works out the installed edition from the uninstall registry entry and the files in the install folder, so the plugin knows the channel counts even when VoiceMeeter isn't running. After every successful login, `Initialize()` reads the running edition and, if it differs (the install folder can hold more than one edition, or the user switched), logs a warning and switches `Version` to it. `VoiceMeeterHelper.Config` follows `Version`. Actions already created keep the channel counts and Potato-only state they were created with until the plugin reloads.
 
 `Login` keeps one remote session open. If VoiceMeeter isn't running, the DLL still opens a session and attaches once VoiceMeeter starts, so later calls only check `IsServerAvailable()` instead of logging in again. An unexpected "already logged in" response logs out and retries once. Always close the session with `Remote.Logout()`.
 
@@ -271,7 +275,7 @@ String GetTextParameter(String parameter)
 void SetParameter(String parameter, Single value)
 void SetTextParameter(String parameter, String value)
 void SetParameters(String script)    // runs a VoiceMeeter script
-Int32 IsParametersDirty()            // > 0 changed, 0 unchanged, < 0 error
+Int32 IsParametersDirty()            // > 0 changed, 0 unchanged, < 0 error; an exception from the DLL is logged (once a minute) and returned as -1
 ```
 
 **Levels:**

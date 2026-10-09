@@ -132,19 +132,23 @@
         /// <summary>
         /// Return if the parameters have changed since the last time this method was called.
         /// </summary>
+        /// <returns>&gt; 0 changed, 0 unchanged, &lt; 0 error (including an exception from the DLL)</returns>
         public static Int32 IsParametersDirty()
         {
             try
             {
                 return RemoteWrapper.IsParametersDirty();
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // TODO: Figure out the Memory Exception when calling the API
+                // Reported as an error rather than "unchanged", so repeated failures reach the disconnect logic
+                // instead of silently freezing every button.
+                DirtyPollFailureLog.Warning(ex, "VM parameters: dirty poll threw");
+                return -1;
             }
-
-            return 0;
         }
+
+        private static readonly RateLimitedLog DirtyPollFailureLog = new(TimeSpan.FromSeconds(60));
 
         /// <summary>
         /// Eject Cassette
@@ -289,6 +293,7 @@
             // Called on every reconnect attempt, so only the outcome that changes state is logged.
             if (await Login(voicemeeterType, startVoiceMeeter).ConfigureAwait(false))
             {
+                UseRunningVersion();
                 PluginLog.Info($"VM login: success, currentVersion={Version}");
                 return new VoicemeeterClient();
             }
@@ -356,6 +361,45 @@
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Reads the edition of the running Voicemeeter. The install folder can hold more than one edition, so this is
+        /// more reliable than the edition worked out from the registry and the installed files.
+        /// </summary>
+        /// <returns><c>false</c> if Voicemeeter isn't reachable or reports an unknown type</returns>
+        public static Boolean TryGetRunningVersion(out RunVoicemeeterParam version)
+        {
+            version = RunVoicemeeterParam.None;
+            var type = 0;
+            if (RemoteWrapper.GetVoicemeeterType(ref type) != 0)
+            {
+                return false;
+            }
+
+            // 1 = Voicemeeter, 2 = Banana, 3 = Potato. 4-6 (the x64 builds in VBVMR_RunVoicemeeter) map to the same editions.
+            if (type is < 1 or > 6)
+            {
+                return false;
+            }
+
+            version = (RunVoicemeeterParam)((type - 1) % 3 + 1);
+            return true;
+        }
+
+        /// <summary>
+        /// Switches <see cref="Version"/> to the running edition when it differs from the detected one.
+        /// </summary>
+        private static void UseRunningVersion()
+        {
+            if (!TryGetRunningVersion(out var running) || running == Version)
+            {
+                return;
+            }
+
+            // Per-channel actions and the Potato-only actions are set up for the edition known when the plugin loaded.
+            PluginLog.Warning($"VM detect: running edition is {running}, not {Version}; using {running}. Actions already created for {Version} keep its channel counts until the plugin reloads.");
+            Version = running;
         }
 
         /// <summary>

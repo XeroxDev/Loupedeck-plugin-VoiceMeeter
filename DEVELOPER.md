@@ -32,7 +32,7 @@ VoiceMeeterApplication ──StartService──▶ VoiceMeeterService ──▶ 
 ```
 
 1. **Startup** - `VoiceMeeterApplication`'s constructor calls `VoiceMeeterService.Instance.StartService(this)`. The state manager makes one connection attempt and then starts a background reconnect loop. It does not launch VoiceMeeter.
-2. **Polling** - While connected, the `Parameters` poller checks `IsParametersDirty()` every 50 ms, and the `Levels` poller reads every registered level channel every 75 ms. When something changed, the state manager re-reads its bound parameters, updates its cache, re-renders images for changed entries and notifies subscribers.
+2. **Polling** - While connected, the `Parameters` poller checks `IsParametersDirty()` every 50 ms, and the `Levels` poller reads every registered level channel every 75 ms. When something changed, the state manager re-reads its bound parameters (each channel label once per pass), updates its cache, re-renders images for changed entries and notifies subscribers. If `IsParametersDirty()` throws, the poll counts as a failure, so repeated exceptions lead to a reconnect instead of frozen buttons.
 3. **Actions** - Each action creates a *binding* for every parameter it shows, registers it with the state manager and subscribes for changes. Drawing and display names come from the cache, so actions don't call VoiceMeeter on redraw. When the user presses a button or turns a dial, the action writes to VoiceMeeter and updates the cache immediately.
 4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws while VoiceMeeter is unreachable, the session is dropped. The reconnect loop retries after 1 s, doubling up to 10 s, and only resets the wait after a session that lasted at least 10 s. Actions keep their bindings and update when the connection returns.
 5. **Shutdown** - `VoiceMeeterPlugin.Unload()` calls `StopService()`, which stops reconnecting, disposes the pollers and clears all cached state.
@@ -200,7 +200,7 @@ If you write directly, the state manager will pick up the change on its next pol
 - VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~10 s)
 - VoiceMeeter is not running for several minutes - the log should show one `VM reconnect loop: Voicemeeter unavailable` line, then one every 5 minutes, not a line per attempt
 - A channel is renamed in VoiceMeeter - the button's second line updates on the next refresh; the action-list group updates after the plugin reloads
-- Switching VoiceMeeter edition (Banana/Potato) - channel counts come from the edition detected at startup, so restart the plugin service
+- Switching VoiceMeeter edition (Banana/Potato) - on reconnect the log shows `VM detect: running edition is …` and channel names and Level Display presets follow the new edition; the per-channel actions keep their counts until the plugin service restarts
 - Level Display - both bars should move with the audio and match the left and right meters in VoiceMeeter; check a strip preset, a virtual input preset (VAIO/AUX), a bus preset (A2 or B1) and a button saved with an old Left/Right preset
 
 ### Debugging

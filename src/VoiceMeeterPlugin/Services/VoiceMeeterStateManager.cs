@@ -193,7 +193,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private static readonly TimeSpan ReconnectMaxDelay = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan StableSessionThreshold = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan WaitingLogInterval = TimeSpan.FromMinutes(5);
-        private static readonly TimeSpan RefreshErrorLogInterval = TimeSpan.FromSeconds(60);
         private readonly Dictionary<String, List<Action>> _callbacks = new(StringComparer.Ordinal);
         private readonly Dictionary<String, BooleanDefinition> _booleanDefinitions = new(StringComparer.Ordinal);
         private readonly Dictionary<String, AdjustmentDefinition> _adjustmentDefinitions = new(StringComparer.Ordinal);
@@ -202,6 +201,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private readonly Dictionary<String, RawCommandSnapshot> _rawCommandSnapshots = new(StringComparer.Ordinal);
         private readonly Dictionary<String, RawAdjustmentSnapshot> _rawAdjustmentSnapshots = new(StringComparer.Ordinal);
         private readonly Dictionary<String, LevelSnapshot> _levelSnapshots = new(StringComparer.Ordinal);
+        private readonly RateLimitedLog _refreshFailureLog = new(TimeSpan.FromSeconds(60));
+
+        // Channel names read during one RefreshFromParameters() pass, so each label is read once per pass rather than
+        // once per binding. Only used under _gate; null outside a pass.
+        private Dictionary<(Boolean IsStrip, Int32 Index), ChannelName> _refreshChannelNames;
         private Parameters _parameters;
         private Levels _levels;
         private IDisposable _parametersSubscription;
@@ -215,8 +219,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private DateTime _lastStartupDirtyLogUtc;
         private Int32 _consecutiveDirtyFailures;
         private TimeSpan _lastSessionDuration;
-        private DateTime _lastRefreshErrorLogUtc;
-        private Int32 _suppressedRefreshErrors;
         private Boolean _disposed;
 
         public Boolean Connected => this._connected;
@@ -797,7 +799,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         {
             lock (this._gate)
             {
-                return ReadChannelName(isStrip, channelIndex).GroupName;
+                return this.ReadChannelName(isStrip, channelIndex).GroupName;
             }
         }
 
@@ -1096,36 +1098,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 lock (this._gate)
                 {
-                    foreach (var key in this._booleanDefinitions.Keys.ToArray())
+                    this._refreshChannelNames = [];
+                    try
                     {
-                        if (this.RefreshBooleanTarget(key, false))
-                        {
-                            changedKeys.Add(key);
-                        }
+                        this.RefreshParameterTargets(changedKeys);
                     }
-
-                    foreach (var key in this._adjustmentDefinitions.Keys.ToArray())
+                    finally
                     {
-                        if (this.RefreshAdjustmentTarget(key, false))
-                        {
-                            changedKeys.Add(key);
-                        }
-                    }
-
-                    foreach (var key in this._rawCommandSnapshots.Keys.ToArray())
-                    {
-                        if (this.RefreshRawCommandTarget(key, false))
-                        {
-                            changedKeys.Add(key);
-                        }
-                    }
-
-                    foreach (var key in this._rawAdjustmentSnapshots.Keys.ToArray())
-                    {
-                        if (this.RefreshRawAdjustmentTarget(key, false))
-                        {
-                            changedKeys.Add(key);
-                        }
+                        this._refreshChannelNames = null;
                     }
                 }
 
@@ -1137,6 +1117,41 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             catch (Exception ex)
             {
                 this.HandleRefreshFailure("parameters", ex);
+            }
+        }
+
+        private void RefreshParameterTargets(List<String> changedKeys)
+        {
+            foreach (var key in this._booleanDefinitions.Keys.ToArray())
+            {
+                if (this.RefreshBooleanTarget(key, false))
+                {
+                    changedKeys.Add(key);
+                }
+            }
+
+            foreach (var key in this._adjustmentDefinitions.Keys.ToArray())
+            {
+                if (this.RefreshAdjustmentTarget(key, false))
+                {
+                    changedKeys.Add(key);
+                }
+            }
+
+            foreach (var key in this._rawCommandSnapshots.Keys.ToArray())
+            {
+                if (this.RefreshRawCommandTarget(key, false))
+                {
+                    changedKeys.Add(key);
+                }
+            }
+
+            foreach (var key in this._rawAdjustmentSnapshots.Keys.ToArray())
+            {
+                if (this.RefreshRawAdjustmentTarget(key, false))
+                {
+                    changedKeys.Add(key);
+                }
             }
         }
 
@@ -1186,16 +1201,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return;
             }
 
-            var now = DateTime.UtcNow;
-            if (now - this._lastRefreshErrorLogUtc < RefreshErrorLogInterval)
-            {
-                Interlocked.Increment(ref this._suppressedRefreshErrors);
-                return;
-            }
-
-            this._lastRefreshErrorLogUtc = now;
-            var suppressed = Interlocked.Exchange(ref this._suppressedRefreshErrors, 0);
-            PluginLog.Warning(ex, $"VM sync: {source} refresh failed, keeping session{(suppressed > 0 ? $" ({suppressed} similar failures suppressed)" : String.Empty)}");
+            this._refreshFailureLog.Warning(ex, $"VM sync: {source} refresh failed, keeping session");
         }
 
         private Boolean RefreshBooleanTarget(String key, Boolean notify = true)
@@ -1216,7 +1222,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetBooleanParameter(definition);
             var value = Remote.TryGetBooleanParameter(parameter, out var isOn) && isOn;
-            var label = ReadChannelName(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset).ShortName;
+            var label = this.ReadChannelName(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset).ShortName;
 
             if (snapshot.IsOn == value && snapshot.Label == label)
             {
@@ -1256,7 +1262,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetAdjustmentParameter(definition);
             var value = Remote.GetParameter($"{parameter}.{definition.Command}") * definition.ScaleFactor;
-            var label = ReadChannelName(definition.IsStrip, definition.ChannelIndex + definition.Offset).ShortName;
+            var label = this.ReadChannelName(definition.IsStrip, definition.ChannelIndex + definition.Offset).ShortName;
             var muted = Remote.GetParameter($"{parameter}.Mute") > 0;
 
             if (snapshot.Value == value && snapshot.Label == label && snapshot.IsMuted == muted)
@@ -1413,10 +1419,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private String GetAdjustmentParameter(AdjustmentDefinition definition) =>
             $"{(definition.IsStrip ? "Strip" : "Bus")}[{definition.ChannelIndex + definition.Offset}]";
 
-        private static ChannelName ReadChannelName(Boolean isStrip, Int32 channelIndex)
+        private ChannelName ReadChannelName(Boolean isStrip, Int32 channelIndex)
         {
+            if (this._refreshChannelNames != null && this._refreshChannelNames.TryGetValue((isStrip, channelIndex), out var cached))
+            {
+                return cached;
+            }
+
             var label = Remote.GetTextParameter($"{(isStrip ? "Strip" : "Bus")}[{channelIndex}].Label");
-            return ChannelName.Create(isStrip, channelIndex, label);
+            var name = ChannelName.Create(isStrip, channelIndex, label);
+            this._refreshChannelNames?.Add((isStrip, channelIndex), name);
+            return name;
         }
 
         private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor? barColor) =>

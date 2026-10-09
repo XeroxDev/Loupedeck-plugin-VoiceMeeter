@@ -1,7 +1,7 @@
 # VoiceMeeter Plugin - Refactoring Recommendations
 
-**Last Updated:** Version 4.3.1, after the cleanup pass (2026-10-09)
-**Status:** 9 of 16 earlier recommendations in place, 7 replaced by the upstream merge; 10 open (7 medium, 3 low priority)
+**Last Updated:** Version 4.3.1, after the polling and edition detection changes (2026-10-09)
+**Status:** 9 of 16 earlier recommendations in place, 7 replaced by the upstream merge; 7 open (4 medium, 3 low priority)
 
 ---
 
@@ -21,6 +21,9 @@
 - **#33 Dead and duplicated code** - Removed `VoicemeeterClient`'s unused observer code, `RawCommand.GetPrimaryTarget()`, `RawCommandBinding.IsOn`, `ChannelSnapshot.Parameter`, the unused `GetCachedImage()`, the duplicate `GetRawCommandTarget()`, and `MasterSectionCount`. Raw Command and the state manager share `Remote.TryGetBooleanParameter()`. Bus actions use `VoiceMeeterHelper.GetBusCount()`.
 - **#34 Cached-image ownership** - Every snapshot derives from `CachedSnapshot`, whose `GetOrRenderImage()` always returns a copy of the cached image.
 - **#35 Fractional dial values** - Dials step from the exact value, so -12.5 dB steps to -11.5 instead of jumping to a whole number first.
+- **#30 Running edition** - After each login, `Remote.TryGetRunningVersion()` reads the running edition (`VBVMR_GetVoicemeeterType`). If it differs from the installed one, the plugin logs a warning and switches to it; `VoiceMeeterHelper.Config` follows. Actions already created keep their channel counts until the plugin reloads, as the warning says.
+- **#31 Label reads** - Each parameter refresh reads a channel's label at most once and shares it between all bindings on that channel, instead of once per binding (100+ reads per poll on Potato).
+- **#32 Hidden `IsParametersDirty()` errors** - An exception is logged at most once a minute (`Helpers/RateLimitedLog`, also used for refresh failures) and returned as `-1`, so repeated failures reach the three-strikes disconnect instead of freezing buttons silently.
 
 ---
 
@@ -70,21 +73,6 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 - Upstream changed `HasNoApplication` from `true` to `false`, making this an application plugin linked to the VoiceMeeter process
 - Confirm how this affects action visibility and profile switching in Logi Options+ on each supported device
 
-**30. Use the running VoiceMeeter edition, not only the installed one** (2h)
-- `Remote.Initialize()` picks the edition once, from the uninstall registry entry and the files in the install folder. `VoiceMeeterHelper.Config` then caches the channel counts for the life of the process
-- If the install folder holds more than one edition, or the user switches edition, the plugin creates actions for channels that don't exist (or misses some), and the Potato-only actions are enabled or disabled wrongly
-- After login, read the running edition with `VBVMR_GetVoicemeeterType` (already called by `IsServerAvailable()`), log a mismatch, and prefer it. Action counts are fixed when actions are created, so a change still needs a plugin reload; say so in the log
-
-**31. Read each channel label once per refresh** (1h)
-- Every boolean and adjustment refresh calls `Remote.GetTextParameter("…Label")` for its own channel, under `_gate`
-- On Potato there are well over 100 per-channel bindings (A1–A5 and B1–B3 routing alone is 64), so each dirty poll, which happens every 50 ms while a fader moves, makes 100+ extra label reads for 16 channels
-- Read the 16 labels once at the start of `RefreshFromParameters()` and pass them to the per-target refreshes
-
-**32. Log instead of hiding errors from IsParametersDirty()** (0.5h)
-- `Remote.IsParametersDirty()` catches every exception and returns `0` ("no change"), with a `TODO` about a memory exception
-- A failing poll therefore looks like a quiet VoiceMeeter: buttons stop updating and nothing reaches the log or the disconnect logic
-- Log the exception (rate limited, as `HandleRefreshFailure` does) and return a negative value so the existing three-strikes disconnect applies
-
 ### Low Priority
 
 **18. Enable Nullable Reference Types** (16h - deferred)
@@ -105,11 +93,11 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 ## Summary
 
 - **Earlier recommendations:** 9 in place, 7 replaced by the upstream architecture
-- **Open:** 10 (7 medium, 3 low priority)
-- **Estimated remaining effort:** about 11 hours plus device testing, excluding nullable reference types
+- **Open:** 7 (4 medium, 3 low priority)
+- **Estimated remaining effort:** about 7.5 hours plus device testing, excluding nullable reference types
 
 ### Next Steps
-1. Check the Level Display fixes (#27, #28) on a device for each edition
-2. Use the running VoiceMeeter edition (#30) and read labels once per refresh (#31)
-3. Stop hiding errors from `IsParametersDirty()` (#32)
+1. Check the Level Display fixes (#27, #28) and the edition switch (#30) on a device
+2. Error visibility: log failed writes (#24), observe `CreateCommands()` errors (#25), handle null text parameters (#17) and log `Unload()` errors (#22)
+3. Add tests and a CI build (#36)
 4. Verify application-plugin behaviour on devices (#26)
