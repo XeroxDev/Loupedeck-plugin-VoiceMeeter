@@ -174,6 +174,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private readonly object _connectionGate = new();
         private readonly SemaphoreSlim _reconnectSignal = new(0, 1);
         private readonly TimeSpan _startupDirtyGrace = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan ReconnectMinDelay = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan ReconnectMaxDelay = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan StableSessionThreshold = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan WaitingLogInterval = TimeSpan.FromMinutes(5);
+        private static readonly TimeSpan RefreshErrorLogInterval = TimeSpan.FromSeconds(60);
         private readonly Dictionary<String, List<Action>> _callbacks = new(StringComparer.Ordinal);
         private readonly Dictionary<String, BooleanDefinition> _booleanDefinitions = new(StringComparer.Ordinal);
         private readonly Dictionary<String, AdjustmentDefinition> _adjustmentDefinitions = new(StringComparer.Ordinal);
@@ -194,6 +199,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private DateTime _connectedAtUtc;
         private DateTime _lastStartupDirtyLogUtc;
         private Int32 _consecutiveDirtyFailures;
+        private TimeSpan _lastSessionDuration;
+        private DateTime _lastRefreshErrorLogUtc;
+        private Int32 _suppressedRefreshErrors;
         private Boolean _disposed;
 
         public Boolean Connected => this._connected;
@@ -255,18 +263,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             IDisposable remoteSession;
             try
             {
-                PluginLog.Info("VM connect: initializing remote session");
                 remoteSession = await Remote.Initialize(RunVoicemeeterParam.None, application).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
-                PluginLog.Warning("VM connect: remote initialization threw");
+                PluginLog.Warning(ex, "VM connect: remote initialization threw");
                 return false;
             }
 
             if (remoteSession == null)
             {
-                PluginLog.Warning("VM connect: remote initialization returned null");
                 return false;
             }
 
@@ -305,16 +311,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 PluginLog.Verbose("VM connect: level polling subscribed");
             }
 
-            PluginLog.Info("VM sync: refresh-all start");
             this.RefreshAll();
-            PluginLog.Info("VM sync: refresh-all end");
             return true;
         }
 
         private async Task ReconnectLoopAsync(CancellationToken cancellationToken)
         {
-            var delay = TimeSpan.FromSeconds(1);
-            var immediateRetry = false;
+            var delay = ReconnectMinDelay;
+            var failedAttempts = 0;
+            var lastWaitingLogUtc = DateTime.MinValue;
 
             try
             {
@@ -324,33 +329,40 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     {
                         PluginLog.Verbose("VM reconnect loop: waiting for reconnect signal");
                         await this._reconnectSignal.WaitAsync(cancellationToken).ConfigureAwait(false);
-                        immediateRetry = true;
                         continue;
                     }
 
-                    if (!immediateRetry)
+                    // A pending signal only means a session was lost; the backoff below decides when to retry.
+                    while (this._reconnectSignal.Wait(0))
                     {
-                        var signaled = await this._reconnectSignal.WaitAsync((Int32)delay.TotalMilliseconds, cancellationToken).ConfigureAwait(false);
-                        if (signaled)
-                        {
-                            PluginLog.Verbose("VM reconnect loop: signaled for immediate retry");
-                            immediateRetry = true;
-                            continue;
-                        }
                     }
 
-                    immediateRetry = false;
+                    // Only a session that stayed up resets the backoff, so a connection that drops straight
+                    // after connecting cannot turn into a tight reconnect loop.
+                    if (this._lastSessionDuration >= StableSessionThreshold)
+                    {
+                        delay = ReconnectMinDelay;
+                        this._lastSessionDuration = TimeSpan.Zero;
+                    }
+                    else
+                    {
+                        await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+                        delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, ReconnectMaxDelay.Ticks));
+                    }
 
-                    PluginLog.Info($"VM reconnect loop: trying connect, delay={delay.TotalSeconds:0}s");
                     if (await this.TryConnectAsync().ConfigureAwait(false))
                     {
-                        delay = TimeSpan.FromSeconds(1);
-                        PluginLog.Info("VM reconnect loop: connect succeeded");
+                        PluginLog.Info($"VM reconnect loop: connected after {failedAttempts + 1} attempt(s)");
+                        failedAttempts = 0;
                         continue;
                     }
 
-                    delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 30));
-                    PluginLog.Warning($"VM reconnect loop: connect failed, nextDelay={delay.TotalSeconds:0}s");
+                    failedAttempts++;
+                    if (failedAttempts == 1 || DateTime.UtcNow - lastWaitingLogUtc >= WaitingLogInterval)
+                    {
+                        lastWaitingLogUtc = DateTime.UtcNow;
+                        PluginLog.Info($"VM reconnect loop: Voicemeeter unavailable, retrying every {ReconnectMaxDelay.TotalSeconds:0}s at most (attempts={failedAttempts})");
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -405,6 +417,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             lock (this._connectionGate)
             {
                 wasConnected = this._connected;
+                this._lastSessionDuration = wasConnected ? DateTime.UtcNow - this._connectedAtUtc : TimeSpan.Zero;
                 this._connected = false;
                 this._connectedAtUtc = default;
                 this._lastStartupDirtyLogUtc = default;
@@ -428,7 +441,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             if (signalReconnect && wasConnected)
             {
-                PluginLog.Warning("VM disconnect: session lost, signaling reconnect");
+                PluginLog.Warning($"VM disconnect: session lost after {this._lastSessionDuration.TotalSeconds:0.0}s, signaling reconnect");
                 this.SignalReconnect();
             }
             else if (wasConnected)
@@ -1142,9 +1155,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     this.NotifyChanged(changedKeys);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                this.DisconnectSession();
+                this.HandleRefreshFailure("parameters", ex);
             }
         }
 
@@ -1175,10 +1188,35 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     this.NotifyChanged(changedKeys);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                this.DisconnectSession();
+                this.HandleRefreshFailure("levels", ex);
             }
+        }
+
+        /// <summary>
+        /// Drops the session only when Voicemeeter is really unreachable; any other failure (e.g. a faulty callback)
+        /// is logged, rate limited, and the session is kept.
+        /// </summary>
+        private void HandleRefreshFailure(String source, Exception ex)
+        {
+            if (!Remote.IsServerAvailable())
+            {
+                PluginLog.Warning(ex, $"VM sync: {source} refresh failed and Voicemeeter is unreachable");
+                this.DisconnectSession();
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            if (now - this._lastRefreshErrorLogUtc < RefreshErrorLogInterval)
+            {
+                Interlocked.Increment(ref this._suppressedRefreshErrors);
+                return;
+            }
+
+            this._lastRefreshErrorLogUtc = now;
+            var suppressed = Interlocked.Exchange(ref this._suppressedRefreshErrors, 0);
+            PluginLog.Warning(ex, $"VM sync: {source} refresh failed, keeping session{(suppressed > 0 ? $" ({suppressed} similar failures suppressed)" : String.Empty)}");
         }
 
         private Boolean RefreshBooleanTarget(String key, Boolean notify = true)

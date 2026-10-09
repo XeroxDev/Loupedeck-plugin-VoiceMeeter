@@ -263,15 +263,13 @@
             }
 
             var startVoiceMeeter = voicemeeterType != RunVoicemeeterParam.None;
-            PluginLog.Info($"VM login: requestedType={voicemeeterType}, startIfMissing={startVoiceMeeter}");
-
+            // Called on every reconnect attempt, so only the outcome that changes state is logged.
             if (await Login(voicemeeterType, startVoiceMeeter).ConfigureAwait(false))
             {
                 PluginLog.Info($"VM login: success, currentVersion={Version}");
                 return new VoicemeeterClient();
             }
 
-            PluginLog.Warning($"VM login: failed, requestedType={voicemeeterType}, startIfMissing={startVoiceMeeter}");
             return null;
         }
 
@@ -334,7 +332,6 @@
                 }
             }
 
-            PluginLog.Verbose("VM login attempt: Voicemeeter not running");
             return false;
         }
 
@@ -347,13 +344,12 @@
             RemoteWrapper.Logout();
         }
 
-        private static LoginResponse LoginOnce()
-        {
-            PluginLog.Verbose("VM login attempt: calling login");
-            return (LoginResponse)RemoteWrapper.LoginVoicemeeter();
-        }
+        private static LoginResponse LoginOnce() => (LoginResponse)RemoteWrapper.LoginVoicemeeter();
 
-        private static Boolean IsServerAvailable()
+        /// <summary>
+        /// Returns whether the remote session can currently reach a running Voicemeeter.
+        /// </summary>
+        public static Boolean IsServerAvailable()
         {
             var type = 0;
             return RemoteWrapper.GetVoicemeeterType(ref type) == 0;
@@ -388,6 +384,22 @@
         }
 
         private static void SendError(ErrorCode errorCode = ErrorCode.None)
-            => ClientApplication?.Plugin.SetStatus(PluginStatus.Error, errorCode);
+        {
+            // Reporting an error must never throw into the caller (e.g. a refresh, which would drop the session).
+            var plugin = ClientApplication?.Plugin;
+            if (plugin == null)
+            {
+                return;
+            }
+
+            try
+            {
+                plugin.SetStatus(PluginStatus.Error, errorCode);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Verbose(ex, $"VM status: failed to report error {errorCode}");
+            }
+        }
     }
 }
