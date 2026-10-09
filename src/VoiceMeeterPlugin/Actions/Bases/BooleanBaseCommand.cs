@@ -62,7 +62,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                     this._actionParameters.Add(key);
                     this._bindings[key] = binding;
 
-                    var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
+                    var groupName = this.VmService.StateManager.GetChannelGroupName(this.IsStrip, hi + this.Offset);
                     this.VmService.StateManager.RegisterBooleanTarget(binding);
 
                     this.AddParameter(
@@ -91,7 +91,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 this._actionParameters.Add(key);
                 this._bindings[key] = binding;
 
-                var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
+                var groupName = this.VmService.StateManager.GetChannelGroupName(this.IsStrip, hi + this.Offset);
 
                 this.VmService.StateManager.RegisterBooleanTarget(binding);
 

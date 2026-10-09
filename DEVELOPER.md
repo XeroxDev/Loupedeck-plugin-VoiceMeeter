@@ -34,7 +34,7 @@ VoiceMeeterApplication ──StartService──▶ VoiceMeeterService ──▶ 
 1. **Startup** - `VoiceMeeterApplication`'s constructor calls `VoiceMeeterService.Instance.StartService(this)`. The state manager makes one connection attempt and then starts a background reconnect loop. It does not launch VoiceMeeter.
 2. **Polling** - While connected, the `Parameters` poller checks `IsParametersDirty()` every 50 ms, and the `Levels` poller reads every registered level channel every 75 ms. When something changed, the state manager re-reads its bound parameters, updates its cache, re-renders images for changed entries and notifies subscribers.
 3. **Actions** - Each action creates a *binding* for every parameter it shows, registers it with the state manager and subscribes for changes. Drawing and display names come from the cache, so actions don't call VoiceMeeter on redraw. When the user presses a button or turns a dial, the action writes to VoiceMeeter and updates the cache immediately.
-4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws, the session is dropped. The reconnect loop retries after 1 s, doubling up to 30 s. Actions keep their bindings and update when the connection returns.
+4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws while VoiceMeeter is unreachable, the session is dropped. The reconnect loop retries after 1 s, doubling up to 10 s, and only resets the wait after a session that lasted at least 10 s. Actions keep their bindings and update when the connection returns.
 5. **Shutdown** - `VoiceMeeterPlugin.Unload()` calls `StopService()`, which stops reconnecting, disposes the pollers and clears all cached state.
 
 ### Key design patterns
@@ -59,7 +59,7 @@ src/
     │   └── *.cs               # Concrete actions
     ├── Enums/                 # ErrorCode
     ├── Extensions/            # Extension methods
-    ├── Helpers/               # Drawing, colours, logging, channel counts
+    ├── Helpers/               # Drawing, colours, logging, channel counts and names
     ├── Library/Voicemeeter/   # VoiceMeeter Remote API wrapper and pollers
     ├── Properties/            # launchSettings.json (debug profile)
     ├── Services/
@@ -124,7 +124,7 @@ The build:
 
 Toggles and adjustments call `CreateCommands(...)` in their constructor. It waits for the connection without blocking, then creates one parameter per channel.
 
-Actions are grouped in the action list by channel: the user's label from VoiceMeeter, or `Hardware Input #N`, `Virtual Input #N` or `Bus A`/`B`/… if it has none.
+Actions are grouped in the action list by channel, named by `Helpers/ChannelName` after VoiceMeeter's own channel names (`In 1`, `VAIO`, `A1`, `B1`, …) and type, plus the user's label if there is one, e.g. `Physical Out · A1` or `Physical In · In 1 · Mic`. See [API.md](API.md#channel-names).
 
 ### Creating new actions
 
@@ -197,11 +197,13 @@ If you write directly, the state manager will pick up the change on its next pol
 
 ### Connection scenarios to check
 - Plugin starts before VoiceMeeter - actions should appear once VoiceMeeter starts
-- VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~30 s)
+- VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~10 s)
+- VoiceMeeter is not running for several minutes - the log should show one `VM reconnect loop: Voicemeeter unavailable` line, then one every 5 minutes, not a line per attempt
+- A channel is renamed in VoiceMeeter - the button's second line updates on the next refresh; the action-list group updates after the plugin reloads
 - Switching VoiceMeeter edition (Banana/Potato) - channel counts come from the edition detected at startup, so restart the plugin service
 
 ### Debugging
-- Logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`. Connection events are logged with `VM connect:`, `VM login:`, `VM reconnect loop:` and `VM sync:` prefixes.
+- Logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`. Connection events are logged with `VM connect:`, `VM login:`, `VM reconnect loop:`, `VM disconnect:` and `VM sync:` prefixes. Repeated failures are rate limited, so a quiet log while VoiceMeeter is closed is expected.
 - Use `PluginLog.Verbose/Info/Warning/Error`
 - Start `LogiPluginService.exe` under the debugger with the "Logi Plugin Service" profile in `Properties/launchSettings.json`, or attach to the running plugin host process
 

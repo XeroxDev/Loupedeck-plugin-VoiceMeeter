@@ -724,11 +724,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public ChannelSnapshot GetChannelSnapshot(BindingDescriptor binding) => binding == null ? null : this.GetChannelSnapshot(binding.StateKey);
 
-        public String GetChannelLabel(Boolean isStrip, Int32 channelIndex)
+        public String GetChannelGroupName(Boolean isStrip, Int32 channelIndex)
         {
             lock (this._gate)
             {
-                return this.ReadChannelLabel(isStrip, channelIndex);
+                return ReadChannelName(isStrip, channelIndex).GroupName;
             }
         }
 
@@ -1237,7 +1237,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetBooleanParameter(definition);
             var value = this.TryGetBooleanState(parameter, out var isOn) && isOn;
-            var label = this.ReadChannelLabel(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset);
+            var label = ReadChannelName(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset).ShortName;
 
             if (snapshot.IsOn == value && snapshot.Label == label)
             {
@@ -1279,7 +1279,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetAdjustmentParameter(definition);
             var value = Remote.GetParameter($"{parameter}.{definition.Command}") * definition.ScaleFactor;
-            var label = this.ReadChannelLabel(definition.IsStrip, definition.ChannelIndex + definition.Offset);
+            var label = ReadChannelName(definition.IsStrip, definition.ChannelIndex + definition.Offset).ShortName;
             var muted = Remote.GetParameter($"{parameter}.Mute") > 0;
 
             if (snapshot.Value == value && snapshot.Label == label && snapshot.IsMuted == muted)
@@ -1474,24 +1474,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             return true;
         }
 
-        private String ReadChannelLabel(Boolean isStrip, Int32 channelIndex)
+        private static ChannelName ReadChannelName(Boolean isStrip, Int32 channelIndex)
         {
-            var parameter = $"{(isStrip ? "Strip" : "Bus")}[{channelIndex}]";
-            var label = Remote.GetTextParameter($"{parameter}.Label");
-            return String.IsNullOrEmpty(label) ? this.GetFallbackChannelName(isStrip, channelIndex) : label;
-        }
-
-        private String GetFallbackChannelName(Boolean isStrip, Int32 channelIndex)
-        {
-            if (!isStrip)
-            {
-                return $"Bus {(Char)('A' + channelIndex)}";
-            }
-
-            var hwCount = VoiceMeeterHelper.GetHardwareInputCount();
-            return channelIndex < hwCount
-                ? $"Hardware Input #{channelIndex + 1}"
-                : $"Virtual Input #{channelIndex + 1 - hwCount}";
+            var label = Remote.GetTextParameter($"{(isStrip ? "Strip" : "Bus")}[{channelIndex}].Label");
+            return ChannelName.Create(isStrip, channelIndex, label);
         }
 
         private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor foregroundColor) =>

@@ -1,6 +1,6 @@
 # Changelog for v4.3.1
 
-> **Note (2026-10-06):** This fork merged upstream XeroxDev v4.2.0 after this release. Upstream's v4.2.0 is a different release from this fork's 4.2.0. Since the merge, the `IDisposable` implementations and the `IsEnabled` flag described below have been removed: actions now dispose their state-manager subscriptions on unload. The action grouping and the `isRealClass` removal are still current. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the current status of each change.
+> **Note (2026-10-06):** This fork merged upstream XeroxDev v4.2.0 after this release. Upstream's v4.2.0 is a different release from this fork's 4.2.0. Since the merge, the `IDisposable` implementations and the `IsEnabled` flag described below have been removed: actions now dispose their state-manager subscriptions on unload. The `isRealClass` removal is still current. The action grouping described below has since been replaced: groups now use VoiceMeeter's own channel names, e.g. `Physical In · In 1 · Mic` or `Physical Out · A1` (see [README.md](README.md#51-finding-channel-actions)). See [RECOMMENDATIONS.md](RECOMMENDATIONS.md) for the current status of each change.
 
 ## Features
 

@@ -1,6 +1,6 @@
 # VoiceMeeter Plugin - Refactoring Recommendations
 
-**Last Updated:** Version 4.3.1, after merging upstream v4.2.0 (2026-10-06)
+**Last Updated:** Version 4.3.1, after the reconnect fixes and channel naming changes (2026-10-09)
 **Status:** 7 of 16 earlier recommendations still in place, 9 replaced by the upstream merge; 9 open
 
 ---
@@ -21,7 +21,7 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 | 8 | Implement IDisposable for resource cleanup | 4.1.5 | Replaced | Base classes dispose their state-manager subscriptions in `OnUnload`; `StopService()` disposes the pollers. |
 | 9 | Remove IsRealClass dead code pattern | 4.1.5 | In place | Kept through the merge. The base-class `IsEnabled` flag was removed with the timeout (#10). The Potato-only actions (FX1/FX2, EQ Gain 3) still set `IsEnabled = false` on other editions, which now uses the Loupedeck SDK's own property and shows the action as disabled. |
 | 10 | Add connection timeout (30s) to prevent hangs | 4.2.0 | Replaced | Would have disabled actions permanently when VoiceMeeter started late. `CreateCommands` now waits without blocking, and the reconnect loop handles late starts and restarts. |
-| 11 | Wrap Remote API calls in try-catch blocks | 4.2.0 | Replaced | Reads happen in the state manager, which drops the session and reconnects on failure. Writes from base classes are not wrapped. See #24. |
+| 11 | Wrap Remote API calls in try-catch blocks | 4.2.0 | Replaced | Reads happen in the state manager, which logs failures and drops the session when VoiceMeeter is unreachable. Writes from base classes are not wrapped. See #24. |
 | 12 | Extract duplicate code in GetNewSettings() | 4.2.0 | Replaced | `GetNewSettings()` is gone; refresh logic lives in the state manager. |
 | 13 | Replace string parsing with compiled regex | 4.2.0 | Replaced | Action ids are no longer parsed; bindings are stored by id. |
 | 14 | Consolidate VoiceMeeter version configuration | 4.2.1 | In place | `VoiceMeeterConfiguration` |
@@ -36,11 +36,11 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 **17. Handle null from GetTextParameter()** (1h)
 - `Remote.GetTextParameter()` returns `null` when the call fails
-- Channel labels already handle this (`ReadChannelLabel` falls back to a default name); check the remaining callers
+- Channel labels already handle this (`ChannelName` ignores an empty label); check the remaining callers
 
 **24. Log failures when writing to VoiceMeeter** (1h)
 - `BooleanBaseCommand.RunCommand` and `SingleBaseAdjustment.ApplyAdjustment`/`RunCommand` call `Remote.SetParameter` without a try/catch
-- Several `catch` blocks in `VoiceMeeterStateManager` (`TryConnectAsync`, `RefreshFromParameters`, `RefreshFromLevels`) log at most a generic warning and discard the exception itself, which makes disconnects hard to diagnose
+- The state manager's connect and refresh `catch` blocks now log the exception (done)
 
 **25. Observe errors from fire-and-forget CreateCommands()** (1h)
 - Action constructors call `CreateCommands(...).ConfigureAwait(false)` and discard the task, so any exception is lost
@@ -82,5 +82,5 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 ### Next Steps
 1. Verify application-plugin behaviour on devices (#26)
-2. Add logging to silent catch blocks and VoiceMeeter writes (#24)
+2. Add logging to VoiceMeeter writes (#24)
 3. Observe `CreateCommands` errors (#25)

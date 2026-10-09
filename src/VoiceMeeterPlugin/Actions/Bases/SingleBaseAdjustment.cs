@@ -49,7 +49,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 this._actionParameters.Add(parameterKey);
                 this._bindings[parameterKey] = binding;
 
-                var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
+                var groupName = this.VmService.StateManager.GetChannelGroupName(this.IsStrip, hi + this.Offset);
 
                 this.VmService.StateManager.RegisterAdjustmentTarget(binding);
 

@@ -126,15 +126,19 @@ public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
 ---
 
 ### Channel names
-Group names and button labels come from `VoiceMeeterStateManager.GetChannelLabel(isStrip, channelIndex)`. It returns the user's label from VoiceMeeter, or a default name if the label is empty:
+Every strip and bus is named by `Helpers/ChannelName`, built from its fixed VoiceMeeter identity plus the user's label from VoiceMeeter (`Strip[i].Label` / `Bus[i].Label`), if there is one:
 
-| Channel | Default name |
-|---|---|
-| Strip, index < hardware input count | `Hardware Input #N` |
-| Strip, index ≥ hardware input count | `Virtual Input #N` |
-| Bus | `Bus A`, `Bus B`, … |
+| Channel | Kind | Id |
+|---|---|---|
+| Strip, index < hardware input count | `Physical In` | `In 1`, `In 2`, … |
+| Strip, index ≥ hardware input count | `Virtual In` | `VAIO`, `AUX`, `VAIO3` |
+| Bus, index < `StripACount` | `Physical Out` | `A1`, `A2`, … |
+| Bus, index ≥ `StripACount` | `Virtual Out` | `B1`, `B2`, … |
 
-Channel indexes are absolute (`index + offset`), so actions that only cover virtual inputs are still named `Virtual Input #N`.
+- **Group name** (action list), from `VoiceMeeterStateManager.GetChannelGroupName(isStrip, channelIndex)`: `Physical Out · A1`, or `Physical In · In 1 · Mic` with a label
+- **Short name** (second line on the button image): `A1`, or `In 1 · Mic` with a label
+
+A label that is empty or only repeats the id is ignored. Channel indexes are absolute (`index + offset`), so actions that only cover virtual inputs are still named `VAIO`, `AUX`, …. Group names are read when the actions are created, so a renamed channel shows its new group name after the plugin reloads; the button image picks it up on the next refresh.
 
 ---
 
@@ -203,9 +207,11 @@ public sealed class VoiceMeeterStateManager : IDisposable
 - `void Stop()` - Stops reconnecting, disconnects, clears all callbacks and cached state
 
 **Reconnect behaviour:**
-- While disconnected, retries after 1 s, doubling the wait up to 30 s; the wait resets after a successful connection
+- While disconnected, retries after 1 s, doubling the wait up to 10 s
+- The wait only resets to 1 s after a session that stayed connected for at least 10 s, so a connection that drops straight after connecting can't cause a tight reconnect loop. Reconnect signals raised while waiting are absorbed rather than triggering an immediate retry.
 - While connected, a negative result from the parameter poller counts as a failure. After 3 failures in a row the session is dropped and the reconnect loop starts. Failures during the first 5 s after connecting are ignored.
-- An exception while refreshing cached state also drops the session
+- An exception while refreshing cached state drops the session only if `Remote.IsServerAvailable()` says VoiceMeeter is unreachable. Otherwise (e.g. a faulty subscriber callback) it is logged, at most once a minute with a count of suppressed failures, and the session is kept.
+- Logging stays quiet while VoiceMeeter is not running: the first failed attempt is logged, then a reminder every 5 minutes. A dropped session logs how long it lasted.
 
 **Bindings:** a binding describes one thing an action displays. Its `StateKey` identifies the cached snapshot, so actions bound to the same parameter share one snapshot.
 
@@ -225,7 +231,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 5. After writing to VoiceMeeter, `Update*State(binding, ...)` - Update the cache so the button redraws immediately
 
 **Other:**
-- `String GetChannelLabel(Boolean isStrip, Int32 channelIndex)` - See [Channel names](#channel-names)
+- `String GetChannelGroupName(Boolean isStrip, Int32 channelIndex)` - See [Channel names](#channel-names)
 
 Images are rendered when the cached state changes and reused until it changes again.
 
@@ -242,10 +248,14 @@ public static class Remote
 
 **Connection:**
 ```csharp
-Task<IDisposable> Initialize(RunVoicemeeterParam voicemeeterType, ClientApplication application) // detects the installed edition, loads the DLL, logs in
-Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean retry = true)
+Task<IDisposable> Initialize(RunVoicemeeterParam voicemeeterType, ClientApplication application) // detects the installed edition, loads the DLL, logs in; null if VoiceMeeter is unavailable
+Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean startIfMissing = true)
+void Logout()
+Boolean IsServerAvailable()          // whether the open session can reach a running VoiceMeeter
 RunVoicemeeterParam Version { get; set; } // detected edition
 ```
+
+`Login` keeps one remote session open. If VoiceMeeter isn't running, the DLL still opens a session and attaches once VoiceMeeter starts, so later calls only check `IsServerAvailable()` instead of logging in again. An unexpected "already logged in" response logs out and retries once. Always close the session with `Remote.Logout()`.
 
 **Parameters:**
 ```csharp
@@ -277,7 +287,7 @@ void Save(String configurationFileName)
 **Parameter examples:**
 - `Strip[0].Gain` - Gain in dB (-60 to 12)
 - `Strip[0].Mute`, `Strip[0].Solo`, `Strip[0].A1` - 0 or 1
-- `Strip[0].Label` - Text
+- `Strip[0].Label`, `Bus[0].Label` - Text
 - `Bus[0].Gain`, `Bus[0].Mute`, `Bus[0].Mono`
 
 ---
@@ -330,11 +340,25 @@ VoiceMeeterHelper.GetStripACount()
 VoiceMeeterHelper.GetStripBCount()
 ```
 
-| Edition | Hardware inputs | Virtual inputs | Buses | A buses | B buses |
+| Edition | Hardware inputs | Virtual inputs | `MasterSectionCount` | A buses (`StripACount`) | B buses (`StripBCount`) |
 |---|---|---|---|---|---|
 | Voicemeeter | 2 | 1 | 2 | 2 | 1 |
 | Banana | 3 | 2 | 5 | 3 | 2 |
 | Potato | 5 | 3 | 8 | 5 | 3 |
+
+Bus actions create one parameter per bus using `GetHardwareInputCount() + GetVirtualInputCount()`, which equals `StripACount + StripBCount` on every edition. `MasterSectionCount` is not used, and its value for standard Voicemeeter (2) doesn't match its three buses (A1, A2, B1). `ChannelName` uses `StripACount` to tell A buses from B buses.
+
+### ChannelName
+Builds the names shown for a strip or bus. See [Channel names](#channel-names).
+
+```csharp
+public sealed record ChannelName(String Id, String Kind, String Label)
+{
+    String GroupName { get; }  // "Physical Out · A1", "Physical In · In 1 · Mic"
+    String ShortName { get; }  // "A1", "In 1 · Mic"
+    static ChannelName Create(Boolean isStrip, Int32 channelIndex, String label);
+}
+```
 
 ### DrawingHelper
 ```csharp

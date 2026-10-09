@@ -4,7 +4,8 @@
 - [3. What is this Plugin?](#3-what-is-this-plugin)
 - [4. Support / Feedback](#4-support--feedback)
 - [5. How to use it?](#5-how-to-use-it)
-  - [5.1 Raw Command scripts](#51-raw-command-scripts)
+  - [5.1 Finding channel actions](#51-finding-channel-actions)
+  - [5.2 Raw Command scripts](#52-raw-command-scripts)
 - [6. How to contribute?](#6-how-to-contribute)
 
 # 2. Badges
@@ -41,7 +42,22 @@ You can also join my discord [here](https://x.xeroxdev.de/s/discord)
 3. Add Actions to Loupedeck
 4. Have fun controlling your voicemeeter
 
-## 5.1 Raw Command scripts
+## 5.1 Finding channel actions
+
+Per-channel actions (mute, gain, routing, …) are grouped in the action list by channel, using the names shown in VoiceMeeter:
+
+| Channel | Group name |
+|---|---|
+| Physical inputs | `Physical In · In 1`, `Physical In · In 2`, … |
+| Virtual inputs | `Virtual In · VAIO`, `Virtual In · AUX`, `Virtual In · VAIO3` |
+| Physical outputs (master section) | `Physical Out · A1`, `Physical Out · A2`, … |
+| Virtual outputs (master section) | `Virtual Out · B1`, `Virtual Out · B2`, … |
+
+If you have named a channel in VoiceMeeter, the name is added to the end, e.g. `Physical In · In 1 · Mic`. The button shows the short form, e.g. `A1` or `In 1 · Mic`.
+
+Renamed a channel while the plugin is running? The button updates straight away; the action list picks up the new name after the plugin restarts.
+
+## 5.2 Raw Command scripts
 
 The **Raw Command** action can toggle any VoiceMeeter parameter or run several commands with one button press. Add it to your device and fill in:
 
