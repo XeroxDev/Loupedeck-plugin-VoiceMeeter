@@ -75,30 +75,24 @@ public class LevelsCommand : ActionEditorCommand
         {
             if (e.ControlName == "channel_preset")
             {
-                e.Items.Add(new ActionEditorListboxItem("preset_custom", "Custom (use slider below)", "Manually specify channel number"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip1_left", "Strip 1 - Left", "Hardware Input 1 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip1_right", "Strip 1 - Right", "Hardware Input 1 Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip2_left", "Strip 2 - Left", "Hardware Input 2 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip2_right", "Strip 2 - Right", "Hardware Input 2 Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip3_left", "Strip 3 - Left", "Hardware Input 3 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_strip3_right", "Strip 3 - Right", "Hardware Input 3 Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_vaio_left", "VAIO - Left", "Virtual Input Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_vaio_right", "VAIO - Right", "Virtual Input Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_aux_left", "AUX - Left", "Virtual Input AUX Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_aux_right", "AUX - Right", "Virtual Input AUX Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a1_left", "Bus A1 - Left", "Output A1 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a1_right", "Bus A1 - Right", "Output A1 Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a2_left", "Bus A2 - Left", "Output A2 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a2_right", "Bus A2 - Right", "Output A2 Right"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a3_left", "Bus A3 - Left", "Output A3 Left"));
-                e.Items.Add(new ActionEditorListboxItem("preset_a3_right", "Bus A3 - Right", "Output A3 Right"));
+                e.Items.Add(new ActionEditorListboxItem(LevelChannels.CustomPreset, "Custom (use slider below)", "Manually specify channel number"));
+
+                // Presets are only offered for the strips and buses of the detected edition.
+                var config = TryGetConfig();
+                if (config != null)
+                {
+                    foreach (var preset in LevelChannels.GetPresets(config))
+                    {
+                        e.Items.Add(new ActionEditorListboxItem(preset.Id, preset.DisplayName, preset.Description));
+                    }
+                }
             }
             else if (e.ControlName == "channel_type")
             {
-                e.Items.Add(new ActionEditorListboxItem("type_PreFaderInput", "Pre-Fader Input", "Level before volume fader"));
-                e.Items.Add(new ActionEditorListboxItem("type_PostFaderInput", "Post-Fader Input", "Level after volume fader"));
-                e.Items.Add(new ActionEditorListboxItem("type_PostMuteInput", "Post-Mute Input", "Level after mute button"));
-                e.Items.Add(new ActionEditorListboxItem("type_Output", "Output", "Final output level"));
+                e.Items.Add(new ActionEditorListboxItem("type_PreFaderInput", "Pre-Fader Input", "Input level before the volume fader"));
+                e.Items.Add(new ActionEditorListboxItem("type_PostFaderInput", "Post-Fader Input", "Input level after the volume fader"));
+                e.Items.Add(new ActionEditorListboxItem("type_PostMuteInput", "Post-Mute Input", "Input level after the mute button"));
+                e.Items.Add(new ActionEditorListboxItem("type_Output", "Output", "Bus output level. Output presets always use this; input presets use Post-Fader Input instead"));
             }
         };
 
@@ -157,6 +151,9 @@ public class LevelsCommand : ActionEditorCommand
         this._subscription = this.VmService.StateManager.Subscribe(binding, () => this.ActionImageChanged());
     }
 
+    private static VoiceMeeterConfiguration TryGetConfig() =>
+        Remote.Version == RunVoicemeeterParam.None ? null : VoiceMeeterHelper.Config;
+
     private static Tuple<String, Levels.Channel, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)
     {
         actionParameters.TryGetString("name", out var name);
@@ -166,31 +163,33 @@ public class LevelsCommand : ActionEditorCommand
         actionParameters.TryGetString("bgcolor", out var bgColor);
         actionParameters.TryGetString("fgcolor", out var fgColor);
 
-        var channelNumber = preset switch
-        {
-            "preset_strip1_left" => InputChannel.Strip1Left,
-            "preset_strip1_right" => InputChannel.Strip1Right,
-            "preset_strip2_left" => InputChannel.Strip2Left,
-            "preset_strip2_right" => InputChannel.Strip2Right,
-            "preset_strip3_left" => InputChannel.Strip3Left,
-            "preset_strip3_right" => InputChannel.Strip3Right,
-            "preset_vaio_left" => InputChannel.VaioLeft,
-            "preset_vaio_right" => InputChannel.VaioRight,
-            "preset_aux_left" => InputChannel.AuxLeft,
-            "preset_aux_right" => InputChannel.AuxRight,
-            "preset_a1_left" => OutputChannel.A1Left,
-            "preset_a1_right" => OutputChannel.A1Right,
-            "preset_a2_left" => OutputChannel.A2Left,
-            "preset_a2_right" => OutputChannel.A2Right,
-            "preset_a3_left" => OutputChannel.A3Left,
-            "preset_a3_right" => OutputChannel.A3Right,
-            _ => customChannelNumber
-        };
-
-        var type = channelType.Replace("type_", "");
-        if (!Enum.TryParse<LevelType>(type, out var levelType))
+        if (!Enum.TryParse<LevelType>(channelType?.Replace("type_", ""), out var levelType))
         {
             return null;
+        }
+
+        var channelNumber = customChannelNumber;
+        if (!String.IsNullOrEmpty(preset) && preset != LevelChannels.CustomPreset)
+        {
+            var config = TryGetConfig();
+            var target = config == null ? null : LevelChannels.Resolve(config, preset);
+            if (target == null)
+            {
+                // Unknown preset, or a strip/bus the detected edition doesn't have.
+                return null;
+            }
+
+            channelNumber = target.ChannelNumber;
+
+            // Input and output levels are numbered separately, so the level type has to match the preset.
+            if (target.IsOutput)
+            {
+                levelType = LevelType.Output;
+            }
+            else if (levelType == LevelType.Output)
+            {
+                levelType = LevelType.PostFaderInput;
+            }
         }
 
         var channel = new Levels.Channel { LevelType = levelType, ChannelNumber = channelNumber };

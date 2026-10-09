@@ -1,7 +1,7 @@
 # VoiceMeeter Plugin - Refactoring Recommendations
 
 **Last Updated:** Version 4.3.1, after a full review of the codebase (2026-10-09)
-**Status:** 7 of 16 earlier recommendations still in place, 9 replaced by the upstream merge; 20 open (3 high, 8 medium, 9 low priority)
+**Status:** 7 of 16 earlier recommendations still in place, 9 replaced by the upstream merge; 17 open (8 medium, 9 low priority)
 
 ---
 
@@ -12,6 +12,9 @@
 - **Refresh failures** - An exception while refreshing only drops the session when VoiceMeeter is unreachable; other failures are logged once a minute.
 - **Channel names** - Action groups use VoiceMeeter's own names (`Physical Out · A1`, `Physical In · In 1 · Mic`) instead of `Bus A`…`Bus H`. See `Helpers/ChannelName`.
 - **Logging in the state manager's `catch` blocks** - Connect and refresh failures now log the exception (part of #24).
+- **#27 Level Display meters never updated** - The state manager now adds every level binding's channel to the `Levels` poller, on registration and after each reconnect, so the poller notifies when a level changes.
+- **#28 Level Display presets pointed at the wrong channels** - `Helpers/LevelChannels` computes channel numbers from the edition (2 per hardware strip, 8 per virtual strip, 8 per bus) and offers presets for every strip and bus, named like the action groups. Saved preset ids still work; bus presets always use the `Output` level type. The fixed `InputChannel`/`OutputChannel` constants are gone.
+- **#29 Unlocked state-manager access** - `Register*Target()` refreshes under `_gate` and notifies after releasing it, and callback removal uses the same lock as subscribe and notify.
 
 ---
 
@@ -35,30 +38,12 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 | 12 | Extract duplicate code in GetNewSettings() | 4.2.0 | Replaced | `GetNewSettings()` is gone; refresh logic lives in the state manager. |
 | 13 | Replace string parsing with compiled regex | 4.2.0 | Replaced | Action ids are no longer parsed; bindings are stored by id. |
 | 14 | Consolidate VoiceMeeter version configuration | 4.2.1 | In place | `VoiceMeeterConfiguration`. `MasterSectionCount` is unused and wrong for standard Voicemeeter; see #33. |
-| 15 | Add thread safety to Levels observable | 4.2.2 | In place | Channel lock kept; upstream added a disposed guard and made the `Parameters` observer list thread-safe. `Levels.Subscribe`/`Notify` still use the observer list without a lock. |
+| 15 | Add thread safety to Levels observable | 4.2.2 | In place | Channel lock kept; upstream added a disposed guard and made the `Parameters` observer list thread-safe. `Levels.Subscribe`/`Notify` still use the observer list without a lock (one subscriber, created under the connection lock). |
 | 16 | Add validation to VoiceMeeterService | 4.2.2 | Replaced | `VoiceMeeterService` now delegates to the state manager, which handles connection failures. |
 
 ---
 
 ## Open Recommendations
-
-### High Priority
-
-**27. Level Display meters never update after connecting** (1h)
-- `RefreshFromLevels()` only runs at connect (`RefreshAll`) and when the `Levels` poller notifies
-- The poller only reads channels added with `Levels.AddChannel()`, which nothing calls, so it returns early on every tick and never notifies
-- Result: a Level Display button shows the level at the moment of connecting or registering and then stays still. Confirm on a device, then either register each level binding's channel with the poller or have the poller tick drive `RefreshFromLevels()` directly (it already reads every registered level snapshot)
-
-**28. Level Display presets point at the wrong channels on most editions** (2h)
-- `InputChannel`/`OutputChannel` in `Defines.cs` assume two level channels per strip and per bus (e.g. `VaioLeft = 6`, `AuxLeft = 8`, `A2Left = 2`)
-- In the Remote API, virtual inputs have 8 level channels each and every bus has 8 output channels, and the number of hardware strips differs per edition. On Banana, `AUX - Left` (8) is VAIO channel 3; on Potato, `VAIO - Left` (6) is hardware strip 4; `Bus A2 - Left` (2) is A1 channel 3 on every edition
-- Compute the channel number from the edition and the strip/bus index (hardware strip `i` → `2i`; virtual strip `j` → `2 × hwCount + 8j`; bus `k` → `8k`), and only offer presets that exist on the detected edition. Check the layout against the Remote API documentation first
-
-**29. State-manager dictionaries are read and written without the lock** (2h)
-- `Register*Target()` adds the definition under `_gate`, then calls `Refresh*Target(key)` outside it. That refresh writes `_booleanSnapshots`/`_adjustmentSnapshots` while the poller thread may be enumerating them inside `RefreshFromParameters()`
-- Actions register from thread-pool continuations in `CreateCommands()` while the 50 ms poller is already running, so this happens at every start and reconnect. A concurrent `Dictionary` write can throw or corrupt the dictionary
-- `CallbackRegistration.Dispose()` locks the callback list itself, while `Subscribe()` and `NotifyKeyChanged()` use `_gate`, so unsubscribing can race with a notification
-- Take `_gate` for the whole refresh in `Register*Target()` and notify after releasing it (as `RefreshFromParameters()` does), and lock callback removal on `_gate`
 
 ### Medium Priority
 
@@ -133,7 +118,7 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 **36. Add automated tests and a CI build** (4h)
 - There is no test project, and the only workflow (`draft-release.yml`) runs release-please without building
-- Start with logic that doesn't need VoiceMeeter: `ChannelName`, Raw Command script building and `%toggle%` handling, state-key normalisation, level channel mapping (#28) and the reconnect backoff
+- Start with logic that doesn't need VoiceMeeter: `ChannelName`, `LevelChannels`, Raw Command script building and `%toggle%` handling, state-key normalisation and the reconnect backoff
 - Add a `dotnet build` job on pull requests; the Loupedeck SDK reference (`PluginApi.dll`) has to be made available to the runner
 
 ---
@@ -141,11 +126,11 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 ## Summary
 
 - **Earlier recommendations:** 7 in place, 9 replaced by the upstream architecture
-- **Open:** 20 (3 high, 8 medium, 9 low priority)
-- **Estimated remaining effort:** about 22 hours plus device testing, excluding nullable reference types
+- **Open:** 17 (8 medium, 9 low priority)
+- **Estimated remaining effort:** about 17 hours plus device testing, excluding nullable reference types
 
 ### Next Steps
-1. Fix the Level Display: meters that never move (#27) and wrong preset channels (#28)
-2. Lock the state-manager dictionaries during registration (#29)
-3. Use the running VoiceMeeter edition (#30) and read labels once per refresh (#31)
+1. Check the Level Display fixes (#27, #28) on a device for each edition
+2. Use the running VoiceMeeter edition (#30) and read labels once per refresh (#31)
+3. Stop hiding errors from `IsParametersDirty()` (#32)
 4. Verify application-plugin behaviour on devices (#26)

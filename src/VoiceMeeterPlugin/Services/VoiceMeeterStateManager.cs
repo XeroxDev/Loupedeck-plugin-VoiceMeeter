@@ -75,18 +75,21 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private sealed class CallbackRegistration : IDisposable
         {
+            private readonly Object _gate;
             private readonly List<Action> _callbacks;
             private readonly Action _callback;
 
-            public CallbackRegistration(List<Action> callbacks, Action callback)
+            public CallbackRegistration(Object gate, List<Action> callbacks, Action callback)
             {
+                this._gate = gate;
                 this._callbacks = callbacks;
                 this._callback = callback;
             }
 
             public void Dispose()
             {
-                lock (this._callbacks)
+                // Same lock as Subscribe() and NotifyKeyChanged(), which read and copy this list.
+                lock (this._gate)
                 {
                     this._callbacks.Remove(this._callback);
                 }
@@ -307,6 +310,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 this._levelsSubscription?.Dispose();
                 this._levels?.Dispose();
                 this._levels = new Levels();
+                lock (this._gate)
+                {
+                    foreach (var snapshot in this._levelSnapshots.Values)
+                    {
+                        this._levels.AddChannel(new Levels.Channel { LevelType = snapshot.LevelType, ChannelNumber = snapshot.ChannelNumber });
+                    }
+                }
+
                 this._levelsSubscription = this._levels.Subscribe(_ => this.RefreshFromLevels());
                 PluginLog.Verbose("VM connect: level polling subscribed");
             }
@@ -484,7 +495,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 shouldInvokeImmediately = this.HasSnapshot(key);
-                registration = new CallbackRegistration(callbacks, callback);
+                registration = new CallbackRegistration(this._gate, callbacks, callback);
             }
 
             if (shouldInvokeImmediately)
@@ -601,6 +612,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public void RegisterBooleanTarget(String key, Boolean isStrip, Boolean isMultiAction, String command, Int32 offset, Int32 mainIndex, Int32 actionIndex, String displayName, SKColor activeColor, SKColor inactiveColor)
         {
+            Boolean changed;
             lock (this._gate)
             {
                 this._booleanDefinitions[key] = new BooleanDefinition
@@ -615,13 +627,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     ActiveColor = activeColor,
                     InactiveColor = inactiveColor,
                 };
+                changed = this.RefreshBooleanTarget(key, false);
             }
 
-            this.RefreshBooleanTarget(key);
+            if (changed)
+            {
+                this.NotifyChanged(key);
+            }
         }
 
         public void RegisterAdjustmentTarget(String key, Boolean isStrip, String command, Int32 offset, Int32 channelIndex, String displayName, Int32 minValue, Int32 maxValue, Int32 scaleFactor)
         {
+            Boolean changed;
             lock (this._gate)
             {
                 this._adjustmentDefinitions[key] = new AdjustmentDefinition
@@ -635,13 +652,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     MaxValue = maxValue,
                     ScaleFactor = scaleFactor,
                 };
+                changed = this.RefreshAdjustmentTarget(key, false);
             }
 
-            this.RefreshAdjustmentTarget(key);
+            if (changed)
+            {
+                this.NotifyChanged(key);
+            }
         }
 
         public void RegisterRawCommandTarget(String key, String name, String api, SKColor onColor, SKColor offColor)
         {
+            Boolean changed;
             lock (this._gate)
             {
                 this._rawCommandSnapshots[key] = new RawCommandSnapshot
@@ -652,13 +674,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     OnColor = onColor,
                     OffColor = offColor,
                 };
+                changed = this.RefreshRawCommandTarget(key, false);
             }
 
-            this.RefreshRawCommandTarget(key);
+            if (changed)
+            {
+                this.NotifyChanged(key);
+            }
         }
 
         public void RegisterRawAdjustmentTarget(String key, String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor)
         {
+            Boolean changed;
             lock (this._gate)
             {
                 this._rawAdjustmentSnapshots[key] = new RawAdjustmentSnapshot
@@ -672,13 +699,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     BackgroundColor = backgroundColor,
                     ForegroundColor = foregroundColor,
                 };
+                changed = this.RefreshRawAdjustmentTarget(key, false);
             }
 
-            this.RefreshRawAdjustmentTarget(key);
+            if (changed)
+            {
+                this.NotifyChanged(key);
+            }
         }
 
         public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32 channelNumber, SKColor backgroundColor, SKColor foregroundColor)
         {
+            Boolean changed;
             lock (this._gate)
             {
                 this._levelSnapshots[key] = new LevelSnapshot
@@ -690,9 +722,27 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     BackgroundColor = backgroundColor,
                     ForegroundColor = foregroundColor,
                 };
+                changed = this.RefreshLevelTarget(key, false);
             }
 
-            this.RefreshLevelTarget(key);
+            this.AddLevelChannel(levelType, channelNumber);
+
+            if (changed)
+            {
+                this.NotifyChanged(key);
+            }
+        }
+
+        /// <summary>
+        /// The level poller only reads the channels it has been given and only notifies when one of them changes,
+        /// so every level binding has to register its channel or its button never updates after connecting.
+        /// </summary>
+        private void AddLevelChannel(LevelType levelType, Int32 channelNumber)
+        {
+            lock (this._connectionGate)
+            {
+                this._levels?.AddChannel(new Levels.Channel { LevelType = levelType, ChannelNumber = channelNumber });
+            }
         }
 
         public void RegisterBooleanTarget(BooleanBinding binding) =>

@@ -166,8 +166,10 @@ Adjusts any numeric VoiceMeeter parameter with a dial.
 Shows a live level meter.
 
 **Editor fields:** `name` (required), `channel_preset` (required), `channel_number`, `channel_type` (required), `bgcolor`, `fgcolor`
-- `channel_preset` - Common channels (Strip 1–3, VAIO, AUX, Bus A1–A3, left/right), or `Custom` to use `channel_number` (0–99)
-- `channel_type` - `PreFaderInput`, `PostFaderInput`, `PostMuteInput` or `Output`
+- `channel_preset` - Left or right of any strip or bus on the detected edition, named like the action groups (e.g. `Physical In · In 1 - Left`, `Physical Out · A2 - Right`), or `Custom` to use `channel_number` (0–99). Channel numbers come from `Helpers/LevelChannels` (see below).
+- `channel_type` - `PreFaderInput`, `PostFaderInput`, `PostMuteInput` or `Output`. Bus presets always use `Output`; strip presets use `PostFaderInput` if `Output` is selected. `Custom` uses the type as selected.
+
+Saved preset ids are unchanged (`preset_strip1_left`, `preset_vaio_left`, `preset_a1_left`, …), with new ids for the channels that were missing (`preset_strip4_left`, `preset_vaio3_left`, `preset_b1_left`, …). A preset for a strip or bus the edition doesn't have shows no image.
 
 ### LoadCommand
 Loads a VoiceMeeter settings file. It is a profile action that asks for a path.
@@ -225,7 +227,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 
 **Typical use from an action:**
 1. `Create*Binding(...)` - Build the binding
-2. `Register*Target(binding)` - Start tracking it
+2. `Register*Target(binding)` - Start tracking it. Reads the current value under the state lock and notifies subscribers if it changed. Level bindings also add their channel to the `Levels` poller.
 3. `Subscribe(binding, callback)` - Get a callback when its cached state changes; dispose the result in `OnUnload`
 4. `Get*Image(binding, ...)`, `GetChannelSnapshot(binding)`, `GetBooleanDisplayName(...)`, `GetLevelDisplayName(...)` - Read cached state and images
 5. After writing to VoiceMeeter, `Update*State(binding, ...)` - Update the cache so the button redraws immediately
@@ -300,7 +302,7 @@ public class Parameters : IDisposable, IObservable<Int32>
 ```
 
 ### Levels
-Polls `Remote.GetLevel` for every registered channel every 75 ms and notifies observers when any value changes.
+Polls `Remote.GetLevel` for every channel added with `AddChannel` every 75 ms and notifies observers when any value changes. With no channels it never notifies, so the state manager adds the channel of every registered level binding, both on registration and when it creates a new poller after connecting.
 
 ```csharp
 public class Levels : IDisposable, IObservable<Single[]>
@@ -347,6 +349,21 @@ VoiceMeeterHelper.GetStripBCount()
 | Potato | 5 | 3 | 8 | 5 | 3 |
 
 Bus actions create one parameter per bus using `GetHardwareInputCount() + GetVirtualInputCount()`, which equals `StripACount + StripBCount` on every edition. `MasterSectionCount` is not used, and its value for standard Voicemeeter (2) doesn't match its three buses (A1, A2, B1). `ChannelName` uses `StripACount` to tell A buses from B buses.
+
+### LevelChannels
+Maps strips and buses to level channel numbers, and builds and resolves the Level Display presets.
+
+| Level type | Layout | Example (Potato) |
+|---|---|---|
+| Input (`PreFaderInput`, `PostFaderInput`, `PostMuteInput`) | 2 channels per hardware strip, then 8 per virtual strip | In 1 L = 0, VAIO L = 10, AUX L = 18 |
+| `Output` | 8 channels per bus, A buses then B buses | A1 L = 0, A2 L = 8, B1 L = 40 |
+
+```csharp
+static Int32 GetInputChannel(VoiceMeeterConfiguration config, Int32 stripIndex, Boolean right)
+static Int32 GetOutputChannel(Int32 busIndex, Boolean right)
+static IEnumerable<Preset> GetPresets(VoiceMeeterConfiguration config)
+static Target Resolve(VoiceMeeterConfiguration config, String presetId) // null for custom or a missing strip/bus
+```
 
 ### ChannelName
 Builds the names shown for a strip or bus. See [Channel names](#channel-names).

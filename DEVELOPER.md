@@ -201,6 +201,7 @@ If you write directly, the state manager will pick up the change on its next pol
 - VoiceMeeter is not running for several minutes - the log should show one `VM reconnect loop: Voicemeeter unavailable` line, then one every 5 minutes, not a line per attempt
 - A channel is renamed in VoiceMeeter - the button's second line updates on the next refresh; the action-list group updates after the plugin reloads
 - Switching VoiceMeeter edition (Banana/Potato) - channel counts come from the edition detected at startup, so restart the plugin service
+- Level Display - the meter should move with the audio; check a strip preset, a virtual input preset (VAIO/AUX) and a bus preset (A2 or B1) against the meters in VoiceMeeter
 
 ### Debugging
 - Logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`. Connection events are logged with `VM connect:`, `VM login:`, `VM reconnect loop:`, `VM disconnect:` and `VM sync:` prefixes. Repeated failures are rate limited, so a quiet log while VoiceMeeter is closed is expected.
