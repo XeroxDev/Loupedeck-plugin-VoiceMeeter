@@ -55,6 +55,29 @@
         }
 
         /// <summary>
+        /// Reads an on/off parameter without reporting an error, for parameters that may not exist or not be readable
+        /// (e.g. the target of a Raw Command). <paramref name="value"/> is <c>true</c> when the parameter is exactly 1.
+        /// </summary>
+        /// <returns><c>false</c> if the parameter could not be read</returns>
+        public static Boolean TryGetBooleanParameter(String parameter, out Boolean value)
+        {
+            value = false;
+            if (String.IsNullOrWhiteSpace(parameter))
+            {
+                return false;
+            }
+
+            Single raw = 0;
+            if (RemoteWrapper.GetParameter(parameter, ref raw) != 0)
+            {
+                return false;
+            }
+
+            value = (Int32)raw == 1;
+            return true;
+        }
+
+        /// <summary>
         /// Set a named parameter
         /// </summary>
         /// <param name="parameter">Parameter name</param>

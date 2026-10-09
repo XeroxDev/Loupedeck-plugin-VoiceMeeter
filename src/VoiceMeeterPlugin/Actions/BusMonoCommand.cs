@@ -8,7 +8,7 @@
     {
         public BusMonoCommand() : base(false) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "Mono",
                 0
             ).ConfigureAwait(false);

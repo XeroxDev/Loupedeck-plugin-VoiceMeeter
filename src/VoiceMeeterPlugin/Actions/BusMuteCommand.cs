@@ -8,7 +8,7 @@
     {
         public BusMuteCommand() : base(false, ColorHelper.Danger) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "Mute",
                 0
             ).ConfigureAwait(false);

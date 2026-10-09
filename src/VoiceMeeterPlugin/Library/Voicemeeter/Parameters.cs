@@ -1,89 +1,35 @@
-﻿namespace Loupedeck.VoiceMeeterPlugin.Library.Voicemeeter
+namespace Loupedeck.VoiceMeeterPlugin.Library.Voicemeeter
 {
+    using System.Reactive;
     using System.Reactive.Linq;
+    using System.Reactive.Subjects;
 
     /// <summary>
-    /// Observable parameters monitor.  Use Rx to subscribe to parameter changes.
-    /// Usage:
-    ///  using System.Reactive.Linq;
-    ///  var parameters = new Voicemeeter.Parameters();
-    ///  var subscription = parameters.Parameters(x => DoSomethingTheParametersChanged(x));
-    ///  ...
-    ///  subscription.Dispose(); levels.Dispose();
+    /// Polls <see cref="Remote.IsParametersDirty"/> and publishes every non-zero result (&gt; 0 changed, &lt; 0 error).
+    /// Polling runs while at least one observer is subscribed and stops for good when this is disposed.
+    /// Usage: <c>var parameters = new Parameters(); var subscription = parameters.Subscribe(result => ...);</c>,
+    /// then dispose both.
     /// </summary>
-    public class Parameters : IDisposable, IObservable<Int32>
+    public sealed class Parameters : IObservable<Int32>, IDisposable
     {
-        private readonly List<IObserver<Int32>> _observers = [];
-        private readonly IObservable<Int32> _timer;
-        private IDisposable _timerSubscription;
-        private Boolean _disposed;
+        // AsyncSubject replays its value to late subscribers, so subscribing after Dispose() doesn't start polling.
+        private readonly AsyncSubject<Unit> _stop = new();
+        private readonly IObservable<Int32> _results;
 
-        public Parameters(Int32 milliseconds = 50)
-        {
-            this._timer = Observable.Interval(TimeSpan.FromMilliseconds(milliseconds)).Select(_ => 1);
-            this.Watch();
-        }
+        public Parameters(Int32 milliseconds = 50) =>
+            this._results = Observable.Interval(TimeSpan.FromMilliseconds(milliseconds))
+                .TakeUntil(this._stop)
+                .Select(_ => Remote.IsParametersDirty())
+                .Where(result => result != 0)
+                .Publish()
+                .RefCount();
 
-        private void Watch() =>
-            this._timerSubscription = this._timer.Subscribe(_ =>
-            {
-                if (this._disposed)
-                {
-                    return;
-                }
-
-                var response = Remote.IsParametersDirty();
-                if (response != 0)
-                {
-                    this.Notify(response);
-                }
-            });
-
-        public IDisposable Subscribe(IObserver<Int32> observer)
-        {
-            lock (this._observers)
-            {
-                if (!this._observers.Contains(observer))
-                {
-                    this._observers.Add(observer);
-                }
-            }
-
-            return new Unsubscriber(this._observers, observer);
-        }
-
-        private void Notify(Int32 value)
-        {
-            IObserver<Int32>[] observers;
-            lock (this._observers)
-            {
-                observers = this._observers.ToArray();
-            }
-
-            foreach (var observer in observers)
-            {
-                observer.OnNext(value);
-            }
-        }
+        public IDisposable Subscribe(IObserver<Int32> observer) => this._results.Subscribe(observer);
 
         public void Dispose()
         {
-            this._disposed = true;
-            this._timerSubscription?.Dispose();
-        }
-
-        private sealed class Unsubscriber(List<IObserver<Int32>> observers, IObserver<Int32> observer) : IDisposable
-        {
-            public void Dispose()
-            {
-                lock (observers)
-                {
-                    if (observer != null && observers.Contains(observer))
-                    {
-                        observers.Remove(observer);
-                    }
-                }
-            }
+            this._stop.OnNext(Unit.Default);
+            this._stop.OnCompleted();
         }
     }
 }

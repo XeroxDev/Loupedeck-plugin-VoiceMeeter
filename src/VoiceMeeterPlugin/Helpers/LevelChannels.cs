@@ -38,7 +38,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
                 yield return new Preset(GetStripPresetId(config, strip), name.GroupName, $"{name.Kind} {name.Id}, left and right");
             }
 
-            for (var bus = 0; bus < config.StripACount + config.StripBCount; bus++)
+            for (var bus = 0; bus < config.TotalBusCount; bus++)
             {
                 var name = ChannelName.Create(false, bus, null);
                 yield return new Preset($"preset_{name.Id.ToLowerInvariant()}", name.GroupName, $"{name.Kind} {name.Id}, left and right");

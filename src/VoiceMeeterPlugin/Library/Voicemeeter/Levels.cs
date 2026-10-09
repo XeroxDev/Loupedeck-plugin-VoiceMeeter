@@ -1,39 +1,40 @@
-﻿namespace Loupedeck.VoiceMeeterPlugin.Library.Voicemeeter
+namespace Loupedeck.VoiceMeeterPlugin.Library.Voicemeeter
 {
+    using System.Reactive;
     using System.Reactive.Linq;
+    using System.Reactive.Subjects;
 
     /// <summary>
-    /// Observable levels monitor.  Use Rx to subscribe to the levels of the selected Channels.
-    /// Usage:
-    ///  using System.Reactive.Linq;
-    ///  var levels = new Voicemeeter.Levels(channels, 20);
-    ///  var subscription = levels.Subscribe(x => DoSomethingWithFloatArray(x));
-    ///  ...
-    ///  subscription.Dispose(); levels.Dispose();
+    /// Polls <see cref="Remote.GetLevel"/> for every channel added with <see cref="AddChannel"/> and publishes the levels,
+    /// in the order the channels were added, whenever any of them changes. With no channels it publishes nothing.
+    /// Polling runs while at least one observer is subscribed and stops for good when this is disposed.
+    /// Usage: <c>var levels = new Levels(); levels.AddChannel(...); var subscription = levels.Subscribe(values => ...);</c>,
+    /// then dispose both.
     /// </summary>
-    public class Levels : IDisposable, IObservable<Single[]>
+    public sealed class Levels : IObservable<Single[]>, IDisposable
     {
-        public class Channel
+        public sealed class Channel
         {
             public LevelType LevelType { get; set; }
             public Int32 ChannelNumber { get; set; }
-        };
-
-        private readonly List<Channel> _channels;
-        private readonly List<IObserver<Single[]>> _observers = [];
-        private readonly IObservable<Int32> _timer;
-        private readonly Object _channelLock = new();
-        private IDisposable _timerSubscription;
-        private List<Single> _oldValues;
-        private Boolean _disposed;
-
-        public Levels(Int32 milliseconds = 75)
-        {
-            this._channels = [];
-            this._timer = Observable.Interval(TimeSpan.FromMilliseconds(milliseconds)).Select(_ => 1);
-            this.Watch();
         }
-        
+
+        private readonly List<Channel> _channels = [];
+        private readonly Object _channelLock = new();
+
+        // AsyncSubject replays its value to late subscribers, so subscribing after Dispose() doesn't start polling.
+        private readonly AsyncSubject<Unit> _stop = new();
+        private readonly IObservable<Single[]> _levels;
+
+        public Levels(Int32 milliseconds = 75) =>
+            this._levels = Observable.Interval(TimeSpan.FromMilliseconds(milliseconds))
+                .TakeUntil(this._stop)
+                .Select(_ => this.ReadLevels())
+                .Where(values => values.Length > 0)
+                .DistinctUntilChanged(LevelsComparer.Instance)
+                .Publish()
+                .RefCount();
+
         public void AddChannel(Channel channel)
         {
             lock (this._channelLock)
@@ -42,71 +43,42 @@
                 {
                     return;
                 }
+
                 this._channels.Add(channel);
             }
         }
 
-        private void Watch() =>
-            this._timerSubscription = this._timer.Subscribe(_ =>
-            {
-                if (this._disposed)
-                {
-                    return;
-                }
-
-                lock (this._channelLock)
-                {
-                    if (this._channels.Count == 0)
-                    {
-                        return;
-                    }
-
-                    var values = new List<Single>(this._channels.Count);
-                    values.AddRange(this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
-
-                    // Only notify when the actual level set changed.
-                    if (this._oldValues != null && this._oldValues.SequenceEqual(values))
-                    {
-                        return;
-                    }
-
-                    this._oldValues = values;
-                    this.Notify(values.ToArray());
-                }
-            });
-
-        public IDisposable Subscribe(IObserver<Single[]> observer)
-        {
-            if (!this._observers.Contains(observer))
-            {
-                this._observers.Add(observer);
-            }
-
-            return new Unsubscriber(this._observers, observer);
-        }
-
-        private void Notify(Single[] values)
-        {
-            foreach (var observer in this._observers)
-            {
-                observer.OnNext(values);
-            }
-        }
+        public IDisposable Subscribe(IObserver<Single[]> observer) => this._levels.Subscribe(observer);
 
         public void Dispose()
         {
-            this._disposed = true;
-            this._timerSubscription?.Dispose();
+            this._stop.OnNext(Unit.Default);
+            this._stop.OnCompleted();
         }
 
-        private sealed class Unsubscriber(List<IObserver<Single[]>> observers, IObserver<Single[]> observer) : IDisposable
+        private Single[] ReadLevels()
         {
-            public void Dispose()
+            lock (this._channelLock)
             {
-                if (observer != null && observers.Contains(observer))
+                return this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)).ToArray();
+            }
+        }
+
+        private sealed class LevelsComparer : IEqualityComparer<Single[]>
+        {
+            public static readonly LevelsComparer Instance = new();
+
+            public Boolean Equals(Single[] x, Single[] y) => x.AsSpan().SequenceEqual(y);
+
+            public Int32 GetHashCode(Single[] values)
+            {
+                var hash = new HashCode();
+                foreach (var value in values)
                 {
-                    observers.Remove(observer);
+                    hash.Add(value);
                 }
+
+                return hash.ToHashCode();
             }
         }
     }

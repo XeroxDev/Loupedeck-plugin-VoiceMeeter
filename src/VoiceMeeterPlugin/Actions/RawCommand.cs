@@ -22,7 +22,6 @@
 
 namespace Loupedeck.VoiceMeeterPlugin.Actions;
 
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 using Helpers;
@@ -134,7 +133,7 @@ public class RawCommand : MultistateActionEditorCommand
                 var script = BuildScript(binding.Api);
                 Remote.SetParameters(script);
 
-                if (TryReadBooleanState(binding.Target, out var stateTarget))
+                if (Remote.TryGetBooleanParameter(binding.Target, out var stateTarget))
                 {
                     this.VmService.StateManager.UpdateRawCommandState(binding, stateTarget);
                     this.SetCurrentState(actionParameters, stateTarget ? 1 : 0);
@@ -142,7 +141,7 @@ public class RawCommand : MultistateActionEditorCommand
             }
             else
             {
-                if (TryReadBooleanState(binding.Api, out var currentValue))
+                if (Remote.TryGetBooleanParameter(binding.Api, out var currentValue))
                 {
                     var newState = !currentValue;
                     Remote.SetParameter(binding.Api, newState ? 1 : 0);
@@ -229,36 +228,13 @@ public class RawCommand : MultistateActionEditorCommand
             return trimmedCommand;
         }
 
-        if (!TryReadBooleanState(GetCommandTarget(trimmedCommand), out var currentValue))
+        if (!Remote.TryGetBooleanParameter(GetCommandTarget(trimmedCommand), out var currentValue))
         {
             throw new InvalidOperationException($"The command '{trimmedCommand}' cannot be toggled.");
         }
 
         return trimmedCommand.Replace("%toggle%", currentValue ? "0" : "1");
     }
-
-    private static Boolean TryReadBooleanState(String api, out Boolean value)
-    {
-        value = false;
-
-        if (String.IsNullOrWhiteSpace(api))
-        {
-            return false;
-        }
-
-        var probe = 0f;
-        var result = RemoteWrapper.GetParameter(api, ref probe);
-        if (result != 0)
-        {
-            return false;
-        }
-
-        value = (Int32)probe == 1;
-        return true;
-    }
-
-    private static String GetPrimaryTarget(String api) =>
-        GetCommandTarget(Regex.Split(api ?? String.Empty, @"[;\r\n,]")[0]);
 
     private static String GetCommandTarget(String command)
     {

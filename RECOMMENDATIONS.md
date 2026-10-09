@@ -1,7 +1,7 @@
 # VoiceMeeter Plugin - Refactoring Recommendations
 
-**Last Updated:** Version 4.3.1, after a full review of the codebase (2026-10-09)
-**Status:** 7 of 16 earlier recommendations still in place, 9 replaced by the upstream merge; 17 open (8 medium, 9 low priority)
+**Last Updated:** Version 4.3.1, after the cleanup pass (2026-10-09)
+**Status:** 9 of 16 earlier recommendations in place, 7 replaced by the upstream merge; 10 open (7 medium, 3 low priority)
 
 ---
 
@@ -15,6 +15,12 @@
 - **#27 Level Display meters never updated** - The state manager now adds every level binding's channel to the `Levels` poller, on registration and after each reconnect, so the poller notifies when a level changes.
 - **#28 Level Display presets pointed at the wrong channels** - `Helpers/LevelChannels` computes channel numbers from the edition (2 per hardware strip, 8 per virtual strip, 8 per bus) and offers one stereo preset (left and right bars) per strip and bus, named like the action groups. Saved Left/Right preset ids resolve to the stereo meter; bus presets always use the `Output` level type. Bars use a -60 dB to 0 dB scale with green/yellow/red zones and a baseline, following the Streaming Assistant meter (`Helpers/LevelMeterRenderer`). The fixed `InputChannel`/`OutputChannel` constants are gone.
 - **#29 Unlocked state-manager access** - `Register*Target()` refreshes under `_gate` and notifies after releasing it, and callback removal uses the same lock as subscribe and notify.
+- **#20 Simpler pollers** - `Parameters` and `Levels` are built from Rx operators (`Interval`, `DistinctUntilChanged`, `Publish().RefCount()`) instead of hand-managed observer lists. Polling runs while subscribed and stops for good on `Dispose()`.
+- **#21 Adjustment limits** - `Helpers/AdjustmentLimits` names the gain, EQ, knob and pan ranges used by the adjustment actions.
+- **#23 Cleanups lost in the merge** - `BooleanBaseCommand.SingleActionMarker` names the `Int32.MaxValue` suffix of single-action ids, and `SingleBaseAdjustment.ApplyAdjustment` uses `Math.Clamp`.
+- **#33 Dead and duplicated code** - Removed `VoicemeeterClient`'s unused observer code, `RawCommand.GetPrimaryTarget()`, `RawCommandBinding.IsOn`, `ChannelSnapshot.Parameter`, the unused `GetCachedImage()`, the duplicate `GetRawCommandTarget()`, and `MasterSectionCount`. Raw Command and the state manager share `Remote.TryGetBooleanParameter()`. Bus actions use `VoiceMeeterHelper.GetBusCount()`.
+- **#34 Cached-image ownership** - Every snapshot derives from `CachedSnapshot`, whose `GetOrRenderImage()` always returns a copy of the cached image.
+- **#35 Fractional dial values** - Dials step from the exact value, so -12.5 dB steps to -11.5 instead of jumping to a whole number first.
 
 ---
 
@@ -24,10 +30,10 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 | # | Recommendation | Version | Status | Notes |
 |---|----------------|---------|--------|-------|
-| 1 | Replace magic numbers with constants | 4.1.2 | Replaced | `SINGLE_ACTION_MARKER` is gone; `BooleanBaseCommand` uses the literal `2147483647` again. See #23. |
-| 2 | Use Math.Clamp for value clamping | 4.1.2 | Replaced | `SingleBaseAdjustment.ApplyAdjustment` clamps with if/else again. See #23. |
+| 1 | Replace magic numbers with constants | 4.1.2 | In place | Lost in the merge and restored as `BooleanBaseCommand.SingleActionMarker` (#23). |
+| 2 | Use Math.Clamp for value clamping | 4.1.2 | In place | Lost in the merge and restored in `SingleBaseAdjustment.ApplyAdjustment` (#23). |
 | 3 | Remove redundant ActionName property | 4.1.2 | In place | |
-| 4 | Remove BOM characters from files | 4.1.2 | In place | Applied to `BooleanBaseCommand.cs` only; most action files and the `Library/Voicemeeter` files still have BOMs. |
+| 4 | Remove BOM characters from files | 4.1.2 | In place | Files rewritten since then have no BOM; most action files still have one. |
 | 5 | Fix CS9107 warning | 4.1.3 | In place | `SingleBaseCommand` now uses a regular constructor. |
 | 6 | Optimize gitignore patterns | 4.1.3 | In place | |
 | 7 | Add array bounds validation | 4.1.4 | Replaced | `GetButton` is gone; actions look up bindings in a dictionary and ignore unknown ids. |
@@ -37,8 +43,8 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 | 11 | Wrap Remote API calls in try-catch blocks | 4.2.0 | Replaced | Reads happen in the state manager, which logs failures and drops the session when VoiceMeeter is unreachable. Writes from base classes are not wrapped. See #24. |
 | 12 | Extract duplicate code in GetNewSettings() | 4.2.0 | Replaced | `GetNewSettings()` is gone; refresh logic lives in the state manager. |
 | 13 | Replace string parsing with compiled regex | 4.2.0 | Replaced | Action ids are no longer parsed; bindings are stored by id. |
-| 14 | Consolidate VoiceMeeter version configuration | 4.2.1 | In place | `VoiceMeeterConfiguration`. `MasterSectionCount` is unused and wrong for standard Voicemeeter; see #33. |
-| 15 | Add thread safety to Levels observable | 4.2.2 | In place | Channel lock kept; upstream added a disposed guard and made the `Parameters` observer list thread-safe. `Levels.Subscribe`/`Notify` still use the observer list without a lock (one subscriber, created under the connection lock). |
+| 14 | Consolidate VoiceMeeter version configuration | 4.2.1 | In place | `VoiceMeeterConfiguration`, now with `TotalBusCount`; the unused `MasterSectionCount` was removed (#33). |
+| 15 | Add thread safety to Levels observable | 4.2.2 | In place | Channel lock kept. The hand-managed observer lists are gone; Rx's `Publish().RefCount()` handles subscribers (#20). |
 | 16 | Add validation to VoiceMeeterService | 4.2.2 | Replaced | `VoiceMeeterService` now delegates to the state manager, which handles connection failures. |
 
 ---
@@ -85,36 +91,9 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 - Enable `<Nullable>enable</Nullable>` in the project file
 - Annotate nullable types throughout the codebase
 
-**20. Simplify Parameters Observable** (2h)
-- `Parameters` and `Levels` still manage observer lists by hand (now with locks)
-- Consider Rx operators such as `Publish().RefCount()`
-
-**21. Extract Magic Numbers in Adjustments** (1h)
-- Create a constants class for gain/comp/gate limits
-- Replace hardcoded `-60`, `12` and similar values
-
 **22. Improve Plugin Unload Error Handling** (0.5h)
 - Upstream now disposes the pollers via `StopService()` in `Unload()` (done)
 - `Unload()` still swallows exceptions silently; log them instead
-
-**23. Restore small cleanups lost in the merge** (0.5h)
-- Named constant for the `2147483647` single-action marker (#1)
-- `Math.Clamp` in `SingleBaseAdjustment.ApplyAdjustment` (#2)
-
-**33. Remove dead and duplicated code** (1h)
-- `VoicemeeterClient` implements `IObservable<Single>` with an observer list that nothing uses; it only needs `Dispose()` → `Remote.Logout()`
-- `RawCommand.GetPrimaryTarget()` is unused; `RawCommandBinding.IsOn` and `ChannelSnapshot.Parameter` are never read
-- `VoiceMeeterStateManager.GetRawCommandTarget()` and `NormalizeRawCommandTarget()` are identical, and `TryGetBooleanState()` is duplicated in `RawCommand.TryReadBooleanState()`
-- `VoiceMeeterConfiguration.MasterSectionCount` / `GetMasterSectionCount()` are unused, and the value for standard Voicemeeter (2) doesn't match its three buses
-- The usage comments on `Parameters` and `Levels` describe an API that no longer exists (`parameters.Parameters(...)`, `new Levels(channels, 20)`)
-
-**34. Make cached-image ownership consistent** (0.5h)
-- `GetBooleanImage()` returns a copy of its cached image, but `GetAdjustmentImage()`, `GetRawCommandImage()`, `GetRawAdjustmentImage()` and `GetLevelImage()` return the cached instance itself
-- Pick one rule (copy everywhere, or document that the SDK never disposes returned images) so a disposed image can't end up in the cache
-
-**35. Keep fractional values when turning a dial** (0.5h)
-- `SingleBaseAdjustment.ApplyAdjustment()` casts the current value to `Int32` before adding the dial step, so a gain of -12.5 dB set in VoiceMeeter jumps to -12 or -11 on the first turn
-- Round consistently, or step from the exact value and clamp
 
 **36. Add automated tests and a CI build** (4h)
 - There is no test project, and the only workflow (`draft-release.yml`) runs release-please without building
@@ -125,9 +104,9 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 ## Summary
 
-- **Earlier recommendations:** 7 in place, 9 replaced by the upstream architecture
-- **Open:** 17 (8 medium, 9 low priority)
-- **Estimated remaining effort:** about 17 hours plus device testing, excluding nullable reference types
+- **Earlier recommendations:** 9 in place, 7 replaced by the upstream architecture
+- **Open:** 10 (7 medium, 3 low priority)
+- **Estimated remaining effort:** about 11 hours plus device testing, excluding nullable reference types
 
 ### Next Steps
 1. Check the Level Display fixes (#27, #28) on a device for each edition

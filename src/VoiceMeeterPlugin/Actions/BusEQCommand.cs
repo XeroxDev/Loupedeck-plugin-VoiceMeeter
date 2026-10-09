@@ -8,7 +8,7 @@
     {
         public BusEqCommand() : base(false) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "EQ.on",
                 0,
                 "EQ"

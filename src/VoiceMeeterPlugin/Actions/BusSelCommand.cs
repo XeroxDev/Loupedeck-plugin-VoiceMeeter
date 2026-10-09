@@ -30,7 +30,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions
     {
         public BusSelCommand() : base(false, ColorHelper.SelActive) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "Sel",
                 0
             ).ConfigureAwait(false);

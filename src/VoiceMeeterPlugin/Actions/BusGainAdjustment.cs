@@ -6,9 +6,9 @@
 
     public class BusGainAdjustment : SingleBaseAdjustment
     {
-        public BusGainAdjustment() : base(true, false, -60, 12) =>
+        public BusGainAdjustment() : base(true, false, AdjustmentLimits.GainMin, AdjustmentLimits.GainMax) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "Gain",
                 0
             ).ConfigureAwait(false);

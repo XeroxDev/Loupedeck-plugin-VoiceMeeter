@@ -8,7 +8,7 @@
 
     public class VirtualInputEqGain1Adjustment : SingleBaseAdjustment
     {
-        public VirtualInputEqGain1Adjustment() : base(true, true, -12, 12) =>
+        public VirtualInputEqGain1Adjustment() : base(true, true, AdjustmentLimits.EqGainMin, AdjustmentLimits.EqGainMax) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetVirtualInputCount(),
                 "EQGain1",
@@ -18,7 +18,7 @@
 
     public class VirtualInputEqGain2Adjustment : SingleBaseAdjustment
     {
-        public VirtualInputEqGain2Adjustment() : base(true, true, -12, 12) =>
+        public VirtualInputEqGain2Adjustment() : base(true, true, AdjustmentLimits.EqGainMin, AdjustmentLimits.EqGainMax) =>
             this.CreateCommands(
                 VoiceMeeterHelper.GetVirtualInputCount(),
                 "EQGain2",
@@ -28,7 +28,7 @@
 
     public class VirtualInputEqGain3Adjustment : SingleBaseAdjustment
     {
-        public VirtualInputEqGain3Adjustment() : base(true, true, -12, 12)
+        public VirtualInputEqGain3Adjustment() : base(true, true, AdjustmentLimits.EqGainMin, AdjustmentLimits.EqGainMax)
         {
             if (Remote.Version != RunVoicemeeterParam.VoicemeeterPotato)
             {

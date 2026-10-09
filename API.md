@@ -93,7 +93,7 @@ public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
 - `RunCommand` - Inverts the cached state, writes it to VoiceMeeter and updates the cache
 - `GetCommandImage` / `GetCommandDisplayName` - Read from the state manager's cache
 
-**Action parameter format:** `VM-Strip{index}-{cmd}{special}`, where `special` is `2147483647` (`Int32.MaxValue`) for single toggles.
+**Action parameter format:** `VM-Strip{index}-{cmd}{special}`, where `special` is `SingleActionMarker` (`Int32.MaxValue`, `2147483647`) for single toggles. Saved actions store these ids, so the marker must never change.
 
 ---
 
@@ -103,21 +103,21 @@ Base for dial adjustments such as Gain, Pan, Comp and Gate.
 ```csharp
 public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
 {
-    public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = 0, Int32 maxValue = 10, Int32 scaleFactor = 1);
+    public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = AdjustmentLimits.KnobMin, Int32 maxValue = AdjustmentLimits.KnobMax, Int32 scaleFactor = 1);
 }
 ```
 
 **Parameters:**
 - `hasRestart` - Passed to `PluginDynamicAdjustment`; when `true`, pressing the dial resets the value to 0
 - `isStrip` - `true` for `Strip[n]`, `false` for `Bus[n]`
-- `minValue` / `maxValue` - Range in dial steps (after scaling)
+- `minValue` / `maxValue` - Range in dial steps (after scaling). Use the constants in `Helpers/AdjustmentLimits`; the default is VoiceMeeter's 0..10 knob range
 - `scaleFactor` - Dial steps per VoiceMeeter unit. VoiceMeeter value = dial value / `scaleFactor` (e.g. Pan uses `-5..5` with `scaleFactor: 10` for `-0.5..0.5`)
 
 **Methods:**
 - `CreateCommands(Int32 stripCount, String cmd, Int32 offset, String displayName = null)` - One adjustment per channel, controlling `Strip[i + offset].{cmd}` (or `Bus[...]`)
 
 **Behaviour:**
-- `ApplyAdjustment` - Adds the dial delta to the cached value, clamps it to `minValue..maxValue`, writes it to VoiceMeeter
+- `ApplyAdjustment` - Adds the dial delta to the exact cached value (so a fractional value such as -12.5 dB steps to -11.5), clamps it to `minValue..maxValue` and writes it to VoiceMeeter
 - `RunCommand` - Sets the parameter to 0
 - `GetAdjustmentImage` - Volume bar from the state manager. Background is grey when the channel is muted, red when the value is above 0, otherwise green for strips and grey for buses. Values are shown rounded to 2 decimal places.
 
@@ -239,7 +239,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 **Other:**
 - `String GetChannelGroupName(Boolean isStrip, Int32 channelIndex)` - See [Channel names](#channel-names)
 
-Images are rendered when the cached state changes and reused until it changes again.
+Images are rendered when the cached state changes and reused until it changes again. Every `Get*Image` returns a copy of the cached image (`CachedSnapshot.GetOrRenderImage`), so callers can't affect the cache.
 
 ---
 
@@ -266,6 +266,7 @@ RunVoicemeeterParam Version { get; set; } // detected edition
 **Parameters:**
 ```csharp
 Single GetParameter(String parameter)
+Boolean TryGetBooleanParameter(String parameter, out Boolean value) // reads a 0/1 parameter without reporting an error; false if unreadable
 String GetTextParameter(String parameter)
 void SetParameter(String parameter, Single value)
 void SetTextParameter(String parameter, String value)
@@ -299,27 +300,30 @@ void Save(String configurationFileName)
 ---
 
 ### Parameters
-Polls `Remote.IsParametersDirty()` every 50 ms and notifies observers with any non-zero result.
+Polls `Remote.IsParametersDirty()` every 50 ms and publishes any non-zero result. Built from Rx operators (`Interval`, `Where`, `Publish().RefCount()`): polling runs while at least one observer is subscribed and stops for good on `Dispose()`.
 
 ```csharp
-public class Parameters : IDisposable, IObservable<Int32>
+public sealed class Parameters : IObservable<Int32>, IDisposable
 ```
 
 ### Levels
-Polls `Remote.GetLevel` for every channel added with `AddChannel` every 75 ms and notifies observers when any value changes. With no channels it never notifies, so the state manager adds the channel of every registered level binding, both on registration and when it creates a new poller after connecting.
+Polls `Remote.GetLevel` for every channel added with `AddChannel` every 75 ms and publishes the levels (in the order the channels were added) when any of them changes (`DistinctUntilChanged`). With no channels it never publishes, so the state manager adds the channel of every registered level binding, both on registration and when it creates a new poller after connecting. Like `Parameters`, polling runs while subscribed and stops for good on `Dispose()`.
 
 ```csharp
-public class Levels : IDisposable, IObservable<Single[]>
+public sealed class Levels : IObservable<Single[]>, IDisposable
 {
     public void AddChannel(Channel channel);
-}
 
-public class Channel
-{
-    public LevelType LevelType { get; set; }
-    public Int32 ChannelNumber { get; set; }
+    public sealed class Channel
+    {
+        public LevelType LevelType { get; set; }
+        public Int32 ChannelNumber { get; set; }
+    }
 }
 ```
+
+### VoicemeeterClient
+The `IDisposable` returned by `Remote.Initialize()`. Disposing it calls `Remote.Logout()`.
 
 Both pollers are created and disposed by `VoiceMeeterStateManager` on connect and disconnect.
 
@@ -341,18 +345,21 @@ Channel counts for the detected VoiceMeeter edition.
 ```csharp
 VoiceMeeterHelper.GetHardwareInputCount()
 VoiceMeeterHelper.GetVirtualInputCount()
-VoiceMeeterHelper.GetMasterSectionCount()
-VoiceMeeterHelper.GetStripACount()
-VoiceMeeterHelper.GetStripBCount()
+VoiceMeeterHelper.GetStripACount()   // A (physical) buses
+VoiceMeeterHelper.GetStripBCount()   // B (virtual) buses
+VoiceMeeterHelper.GetBusCount()      // A + B buses
 ```
 
-| Edition | Hardware inputs | Virtual inputs | `MasterSectionCount` | A buses (`StripACount`) | B buses (`StripBCount`) |
+| Edition | Hardware inputs | Virtual inputs | A buses (`StripACount`) | B buses (`StripBCount`) | Buses (`TotalBusCount`) |
 |---|---|---|---|---|---|
-| Voicemeeter | 2 | 1 | 2 | 2 | 1 |
-| Banana | 3 | 2 | 5 | 3 | 2 |
-| Potato | 5 | 3 | 8 | 5 | 3 |
+| Voicemeeter | 2 | 1 | 2 | 1 | 3 |
+| Banana | 3 | 2 | 3 | 2 | 5 |
+| Potato | 5 | 3 | 5 | 3 | 8 |
 
-Bus actions create one parameter per bus using `GetHardwareInputCount() + GetVirtualInputCount()`, which equals `StripACount + StripBCount` on every edition. `MasterSectionCount` is not used, and its value for standard Voicemeeter (2) doesn't match its three buses (A1, A2, B1). `ChannelName` uses `StripACount` to tell A buses from B buses.
+Bus actions create one parameter per bus using `GetBusCount()`. `ChannelName` uses `StripACount` to tell A buses from B buses.
+
+### AdjustmentLimits
+Dial ranges for the per-channel adjustments, in dial steps: `GainMin`/`GainMax` (-60..12 dB), `EqGainMin`/`EqGainMax` (-12..12 dB), `KnobMin`/`KnobMax` (0..10, comp, gate, delay, reverb, FX), `PanMin`/`PanMax` with `PanScale` (-5..5 at scale 10 = -0.5..0.5), and `HardwarePanYMin`/`HardwarePanYMax` (0..10 at scale 10).
 
 ### LevelChannels
 Maps strips and buses to level channel numbers, and builds and resolves the Level Display presets.

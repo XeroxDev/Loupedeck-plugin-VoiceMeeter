@@ -9,8 +9,8 @@
 
         public static Int32 GetHardwareInputCount() => Config.HardwareInputCount;
         public static Int32 GetVirtualInputCount() => Config.VirtualInputCount;
-        public static Int32 GetMasterSectionCount() => Config.MasterSectionCount;
         public static Int32 GetStripACount() => Config.StripACount;
         public static Int32 GetStripBCount() => Config.StripBCount;
+        public static Int32 GetBusCount() => Config.TotalBusCount;
     }
 }

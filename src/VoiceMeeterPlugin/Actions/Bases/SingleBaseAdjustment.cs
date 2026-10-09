@@ -18,8 +18,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         private Int32 MinValue { get; }
         private Int32 ScaleFactor { get; }
 
-        public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = 0,
-            Int32 maxValue = 10, Int32 scaleFactor = 1) : base(hasRestart)
+        public SingleBaseAdjustment(Boolean hasRestart, Boolean isStrip, Int32 minValue = AdjustmentLimits.KnobMin,
+            Int32 maxValue = AdjustmentLimits.KnobMax, Int32 scaleFactor = 1) : base(hasRestart)
         {
             base.IsWidget = true;
             this.IsStrip = isStrip;
@@ -126,17 +126,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return;
             }
 
-            var newVal = (Int32)snapshot.Value + diff;
-            if (newVal < this.MinValue)
-            {
-                newVal = this.MinValue;
-            }
-            else if (newVal > this.MaxValue)
-            {
-                newVal = this.MaxValue;
-            }
-
-            var normalizedValue = (Single)newVal / this.ScaleFactor;
+            // Step from the exact value so a fractional setting from VoiceMeeter (e.g. -12.5 dB) isn't truncated first.
+            var newVal = Math.Clamp(snapshot.Value + diff, this.MinValue, this.MaxValue);
+            var normalizedValue = newVal / this.ScaleFactor;
             Remote.SetParameter(binding.Api, normalizedValue);
             this.VmService.StateManager.UpdateAdjustmentTargetState(binding, normalizedValue, snapshot.IsMuted, snapshot.Label);
             this.AdjustmentValueChanged(actionParameter);

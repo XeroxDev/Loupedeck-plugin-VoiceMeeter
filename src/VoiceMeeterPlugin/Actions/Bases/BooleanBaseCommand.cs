@@ -18,6 +18,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             On
         }
 
+        // Suffix of single-action parameter ids. Saved actions store these ids, so the value must never change.
+        private const Int32 SingleActionMarker = Int32.MaxValue;
+
         private readonly List<String> _actionParameters = [];
         private readonly List<IDisposable> _subscriptions = [];
         private readonly Dictionary<String, VoiceMeeterStateManager.BooleanBinding> _bindings = new(StringComparer.Ordinal);
@@ -172,7 +175,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         }
 
         private static String GetActionParameterName(Int32 stripNumber, String cmd, Int32? specialNumber = null) =>
-            specialNumber == null ? $"VM-Strip{stripNumber}-{cmd}2147483647" : $"VM-Strip{stripNumber}-{cmd}{specialNumber.Value}";
+            specialNumber == null ? $"VM-Strip{stripNumber}-{cmd}{SingleActionMarker}" : $"VM-Strip{stripNumber}-{cmd}{specialNumber.Value}";
 
     }
 }

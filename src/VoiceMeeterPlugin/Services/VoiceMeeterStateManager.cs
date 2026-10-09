@@ -48,7 +48,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public String Name { get; init; }
             public String Api { get; init; }
             public String Target { get; init; }
-            public Boolean IsOn { get; init; }
             public SKColor OnColor { get; init; }
             public SKColor OffColor { get; init; }
         }
@@ -98,33 +97,49 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public sealed class ChannelSnapshot
+        /// <summary>
+        /// Cached entry with its rendered images, keyed by state and size. Callers always get a copy of the cached image,
+        /// so nothing they do with it (including disposing it) can affect the cache.
+        /// </summary>
+        public abstract class CachedSnapshot
         {
+            private readonly Dictionary<String, BitmapImage> _renderedImages = new(StringComparer.Ordinal);
+
             public String Key { get; set; }
-            public String Parameter { get; set; }
+
+            internal BitmapImage GetOrRenderImage(String cacheKey, Func<BitmapImage> render)
+            {
+                if (!this._renderedImages.TryGetValue(cacheKey, out var image))
+                {
+                    image = render();
+                    this._renderedImages[cacheKey] = image;
+                }
+
+                return image.Copy();
+            }
+
+            internal void InvalidateImages() => this._renderedImages.Clear();
+        }
+
+        public sealed class ChannelSnapshot : CachedSnapshot
+        {
             public String Label { get; set; }
             public Single Value { get; set; }
             public Boolean IsMuted { get; set; }
             public Boolean IsOn { get; set; }
-            public BitmapImage Image { get; set; }
-            internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
 
-        public sealed class RawCommandSnapshot
+        public sealed class RawCommandSnapshot : CachedSnapshot
         {
-            public String Key { get; set; }
             public String Name { get; set; }
             public String Api { get; set; }
             public Boolean IsOn { get; set; }
             public SKColor OnColor { get; set; }
             public SKColor OffColor { get; set; }
-            public BitmapImage Image { get; set; }
-            internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
 
-        public sealed class RawAdjustmentSnapshot
+        public sealed class RawAdjustmentSnapshot : CachedSnapshot
         {
-            public String Key { get; set; }
             public String Name { get; set; }
             public String Api { get; set; }
             public Single Steps { get; set; }
@@ -133,21 +148,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public Int32 MaxValue { get; set; }
             public SKColor BackgroundColor { get; set; }
             public SKColor ForegroundColor { get; set; }
-            public BitmapImage Image { get; set; }
-            internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
 
-        public sealed class LevelSnapshot
+        public sealed class LevelSnapshot : CachedSnapshot
         {
-            public String Key { get; set; }
             public String Name { get; set; }
             public LevelType LevelType { get; set; }
             public Int32[] ChannelNumbers { get; set; }
             public Single[] Values { get; set; }
             public SKColor BackgroundColor { get; set; }
             public SKColor? BarColor { get; set; }
-            public BitmapImage Image { get; set; }
-            internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
 
         private sealed class BooleanDefinition
@@ -791,39 +801,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetCachedImage(String key)
-        {
-            lock (this._gate)
-            {
-                if (this._booleanSnapshots.TryGetValue(key, out var booleanSnapshot))
-                {
-                    return booleanSnapshot.Image;
-                }
-
-                if (this._adjustmentSnapshots.TryGetValue(key, out var adjustmentSnapshot))
-                {
-                    return adjustmentSnapshot.Image;
-                }
-
-                if (this._rawCommandSnapshots.TryGetValue(key, out var rawCommandSnapshot))
-                {
-                    return rawCommandSnapshot.Image;
-                }
-
-                if (this._rawAdjustmentSnapshots.TryGetValue(key, out var rawAdjustmentSnapshot))
-                {
-                    return rawAdjustmentSnapshot.Image;
-                }
-
-                if (this._levelSnapshots.TryGetValue(key, out var levelSnapshot))
-                {
-                    return levelSnapshot.Image;
-                }
-            }
-
-            return null;
-        }
-
         public String GetBooleanDisplayName(String key, Int32 state)
         {
             lock (this._gate)
@@ -848,22 +825,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var cacheKey = $"{state}:{parameterName ?? "default"}";
-                if (snapshot.RenderedImages.TryGetValue(cacheKey, out var cachedImage))
-                {
-                    return cachedImage.Copy();
-                }
-
                 var definition = this._booleanDefinitions[key];
-                var image = DrawingHelper.DrawDefaultImage(
+                return snapshot.GetOrRenderImage($"{state}:{parameterName ?? "default"}", () => DrawingHelper.DrawDefaultImage(
                     definition.DisplayName,
                     snapshot.Label,
-                    state == 1 ? definition.ActiveColor : definition.InactiveColor);
-
-                var cachedCopy = image.Copy();
-                snapshot.RenderedImages[cacheKey] = cachedCopy;
-                snapshot.Image = cachedCopy;
-                return cachedCopy.Copy();
+                    state == 1 ? definition.ActiveColor : definition.InactiveColor));
             }
         }
 
@@ -878,12 +844,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var cacheKey = imageSize.ToString();
-                if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
-                {
-                    return image;
-                }
-
                 var definition = this._adjustmentDefinitions[key];
                 var backgroundColor = snapshot.IsMuted
                     ? ColorHelper.Inactive
@@ -893,7 +853,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                             ? ColorHelper.Active
                             : ColorHelper.Inactive;
 
-                image = DrawingHelper.DrawVolumeBar(
+                return snapshot.GetOrRenderImage(imageSize.ToString(), () => DrawingHelper.DrawVolumeBar(
                     imageSize,
                     backgroundColor.ToBitmapColor(),
                     BitmapColor.White,
@@ -902,11 +862,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     definition.MaxValue,
                     definition.ScaleFactor,
                     definition.Command,
-                    snapshot.Label);
-
-                snapshot.RenderedImages[cacheKey] = image;
-                snapshot.Image = image;
-                return image;
+                    snapshot.Label));
             }
         }
 
@@ -921,16 +877,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
-                if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
-                {
-                    return image;
-                }
-
-                image = DrawingHelper.DrawDefaultImage(snapshot.Name, String.Empty, snapshot.IsOn ? snapshot.OnColor : snapshot.OffColor);
-                snapshot.RenderedImages[cacheKey] = image;
-                snapshot.Image = image;
-                return image;
+                return snapshot.GetOrRenderImage("default", () =>
+                    DrawingHelper.DrawDefaultImage(snapshot.Name, String.Empty, snapshot.IsOn ? snapshot.OnColor : snapshot.OffColor));
             }
         }
 
@@ -945,14 +893,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
-                if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
-                {
-                    return image;
-                }
-
-                var rounded = (Single)Math.Round(snapshot.Value, this.GetDecimalPlaces(snapshot.Steps));
-                image = DrawingHelper.DrawVolumeBar(
+                var rounded = (Single)Math.Round(snapshot.Value, GetDecimalPlaces(snapshot.Steps));
+                return snapshot.GetOrRenderImage("default", () => DrawingHelper.DrawVolumeBar(
                     PluginImageSize.Width60,
                     snapshot.BackgroundColor.ToBitmapColor(),
                     snapshot.ForegroundColor.ToBitmapColor(),
@@ -961,11 +903,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     snapshot.MaxValue,
                     1,
                     String.Empty,
-                    snapshot.Name);
-
-                snapshot.RenderedImages[cacheKey] = image;
-                snapshot.Image = image;
-                return image;
+                    snapshot.Name));
             }
         }
 
@@ -1027,23 +965,13 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var cacheKey = $"{width}x{height}";
-                if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
-                {
-                    return image;
-                }
-
-                image = LevelMeterRenderer.Render(
+                return snapshot.GetOrRenderImage($"{width}x{height}", () => LevelMeterRenderer.Render(
                     snapshot.Values,
                     snapshot.Name,
                     width,
                     height,
                     snapshot.BackgroundColor.ToBitmapColor(),
-                    snapshot.BarColor?.ToBitmapColor());
-
-                snapshot.RenderedImages[cacheKey] = image;
-                snapshot.Image = image;
-                return image;
+                    snapshot.BarColor?.ToBitmapColor()));
             }
         }
 
@@ -1064,8 +992,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 snapshot.IsOn = isOn;
-                snapshot.RenderedImages.Clear();
-                snapshot.Image = null;
+                snapshot.InvalidateImages();
             }
 
             this.NotifyChanged(key);
@@ -1094,8 +1021,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     snapshot.Label = label;
                 }
 
-                snapshot.RenderedImages.Clear();
-                snapshot.Image = null;
+                snapshot.InvalidateImages();
             }
 
             this.NotifyChanged(key);
@@ -1118,8 +1044,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 snapshot.IsOn = isOn;
-                snapshot.RenderedImages.Clear();
-                snapshot.Image = null;
+                snapshot.InvalidateImages();
             }
 
             this.NotifyChanged(key);
@@ -1142,8 +1067,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 snapshot.Value = value;
-                snapshot.RenderedImages.Clear();
-                snapshot.Image = null;
+                snapshot.InvalidateImages();
             }
 
             this.NotifyChanged(key);
@@ -1291,7 +1215,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 : new ChannelSnapshot { Key = key };
 
             var parameter = this.GetBooleanParameter(definition);
-            var value = this.TryGetBooleanState(parameter, out var isOn) && isOn;
+            var value = Remote.TryGetBooleanParameter(parameter, out var isOn) && isOn;
             var label = ReadChannelName(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset).ShortName;
 
             if (snapshot.IsOn == value && snapshot.Label == label)
@@ -1299,13 +1223,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            snapshot.Parameter = parameter;
             snapshot.IsOn = value;
             snapshot.Label = label;
             snapshot.Value = value ? 1 : 0;
             snapshot.IsMuted = false;
-            snapshot.RenderedImages.Clear();
-            snapshot.Image = null;
+            snapshot.InvalidateImages();
             this._booleanSnapshots[key] = snapshot;
 
             if (notify)
@@ -1342,13 +1264,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            snapshot.Parameter = parameter;
             snapshot.Value = value;
             snapshot.Label = label;
             snapshot.IsMuted = muted;
             snapshot.IsOn = value > 0;
-            snapshot.RenderedImages.Clear();
-            snapshot.Image = null;
+            snapshot.InvalidateImages();
             this._adjustmentSnapshots[key] = snapshot;
 
             if (notify)
@@ -1371,15 +1291,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            var value = this.TryGetBooleanState(this.GetRawCommandTarget(snapshot.Api), out var isOn) && isOn;
+            var value = Remote.TryGetBooleanParameter(NormalizeRawCommandTarget(snapshot.Api), out var isOn) && isOn;
             if (snapshot.IsOn == value)
             {
                 return false;
             }
 
             snapshot.IsOn = value;
-            snapshot.RenderedImages.Clear();
-            snapshot.Image = null;
+            snapshot.InvalidateImages();
 
             if (notify)
             {
@@ -1408,8 +1327,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             snapshot.Value = value;
-            snapshot.RenderedImages.Clear();
-            snapshot.Image = null;
+            snapshot.InvalidateImages();
 
             if (notify)
             {
@@ -1443,8 +1361,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             snapshot.Values = values;
-            snapshot.RenderedImages.Clear();
-            snapshot.Image = null;
+            snapshot.InvalidateImages();
 
             if (notify)
             {
@@ -1496,44 +1413,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private String GetAdjustmentParameter(AdjustmentDefinition definition) =>
             $"{(definition.IsStrip ? "Strip" : "Bus")}[{definition.ChannelIndex + definition.Offset}]";
 
-        private String GetRawCommandTarget(String api)
-        {
-            if (String.IsNullOrWhiteSpace(api))
-            {
-                return null;
-            }
-
-            var commands = api.Split(new[] { ';', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (commands.Length == 0)
-            {
-                return null;
-            }
-
-            var first = commands[0].Trim();
-            var index = first.IndexOf('=');
-            return index >= 0 ? first[..index].Trim() : first;
-        }
-
-        private Boolean TryGetBooleanState(String api, out Boolean value)
-        {
-            value = false;
-
-            if (String.IsNullOrWhiteSpace(api))
-            {
-                return false;
-            }
-
-            var probe = 0f;
-            var result = RemoteWrapper.GetParameter(api, ref probe);
-            if (result != 0)
-            {
-                return false;
-            }
-
-            value = (Int32)probe == 1;
-            return true;
-        }
-
         private static ChannelName ReadChannelName(Boolean isStrip, Int32 channelIndex)
         {
             var label = Remote.GetTextParameter($"{(isStrip ? "Strip" : "Bus")}[{channelIndex}].Label");
@@ -1571,7 +1450,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private static String ToKeyColor(SKColor color) => $"#{color.Red:x2}{color.Green:x2}{color.Blue:x2}";
 
-        private Int32 GetDecimalPlaces(Single value)
+        private static Int32 GetDecimalPlaces(Single value)
         {
             var str = value.ToString(CultureInfo.InvariantCulture);
             var index = str.IndexOf('.');
