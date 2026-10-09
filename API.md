@@ -163,13 +163,17 @@ Adjusts any numeric VoiceMeeter parameter with a dial.
 - `min` / `max` - Whole numbers only
 
 ### LevelsCommand ("Level Display")
-Shows a live level meter.
+Shows a live stereo level meter for a strip or bus: one bar for the left channel and one for the right, with the name above them. Drawn by `Helpers/LevelMeterRenderer` (see below).
 
 **Editor fields:** `name` (required), `channel_preset` (required), `channel_number`, `channel_type` (required), `bgcolor`, `fgcolor`
-- `channel_preset` - Left or right of any strip or bus on the detected edition, named like the action groups (e.g. `Physical In · In 1 - Left`, `Physical Out · A2 - Right`), or `Custom` to use `channel_number` (0–99). Channel numbers come from `Helpers/LevelChannels` (see below).
+- `channel_preset` - Any strip or bus on the detected edition, named like the action groups (e.g. `Physical In · In 1`, `Physical Out · A2`), or `Custom` to meter the single channel `channel_number` (0–99). Channel numbers come from `Helpers/LevelChannels` (see below).
 - `channel_type` - `PreFaderInput`, `PostFaderInput`, `PostMuteInput` or `Output`. Bus presets always use `Output`; strip presets use `PostFaderInput` if `Output` is selected. `Custom` uses the type as selected.
+- `bgcolor` - Background colour; black if empty
+- `fgcolor` ("Bar Color") - One colour for the bars; if empty, bars use level zones: green, yellow from -20 dB, red from -10 dB
 
-Saved preset ids are unchanged (`preset_strip1_left`, `preset_vaio_left`, `preset_a1_left`, …), with new ids for the channels that were missing (`preset_strip4_left`, `preset_vaio3_left`, `preset_b1_left`, …). A preset for a strip or bus the edition doesn't have shows no image.
+Preset ids are `preset_strip1`, `preset_vaio`, `preset_a1`, `preset_b1` and so on. Ids saved by the earlier single-channel presets (`preset_strip1_left`, `preset_a1_right`, …) still resolve, to the stereo meter of the same strip or bus. A preset for a strip or bus the edition doesn't have shows no image.
+
+The action's display name is the name plus the louder channel in dB (e.g. `Mic - -18 dB`, or `Mic - silent`).
 
 ### LoadCommand
 Loads a VoiceMeeter settings file. It is a profile action that asks for a path.
@@ -359,11 +363,25 @@ Maps strips and buses to level channel numbers, and builds and resolves the Leve
 | `Output` | 8 channels per bus, A buses then B buses | A1 L = 0, A2 L = 8, B1 L = 40 |
 
 ```csharp
-static Int32 GetInputChannel(VoiceMeeterConfiguration config, Int32 stripIndex, Boolean right)
-static Int32 GetOutputChannel(Int32 busIndex, Boolean right)
-static IEnumerable<Preset> GetPresets(VoiceMeeterConfiguration config)
-static Target Resolve(VoiceMeeterConfiguration config, String presetId) // null for custom or a missing strip/bus
+static Int32 GetInputChannel(VoiceMeeterConfiguration config, Int32 stripIndex) // left channel; right is +1
+static Int32 GetOutputChannel(Int32 busIndex)                                     // left channel; right is +1
+static IEnumerable<Preset> GetPresets(VoiceMeeterConfiguration config)            // one stereo preset per strip and bus
+static Target Resolve(VoiceMeeterConfiguration config, String presetId)           // [left, right] channels; null for custom or a missing strip/bus
 ```
+
+### LevelMeterRenderer
+Draws the Level Display: one vertical bar per channel, a 2 px grey baseline under each bar so a silent channel still shows, and the name above the bars. VoiceMeeter levels are linear (1.0 = 0 dB); bars use a -60 dB to 0 dB scale, because a linear bar squeezes normal speech (around -20 dB) into the bottom tenth.
+
+```csharp
+static Single LinearToDb(Single level)                    // silence → MinDb (-60)
+static ColorZone GetColorZone(Single db)                  // Green, Yellow (≥ -20 dB), Red (≥ -10 dB)
+static Single CalculateMeterFraction(Single db)           // -60..0 dB → 0..1
+static Int32 CalculateBarHeight(Single fraction, Int32 maxHeight)
+static Int32 CalculateBarWidth(Int32 totalWidth, Int32 channelCount)
+static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 height, BitmapColor backgroundColor, BitmapColor? barColor)
+```
+
+The scale, zones and baseline follow the meter in the Streaming Assistant (OBS) plugin, which was tuned on a device.
 
 ### ChannelName
 Builds the names shown for a strip or bus. See [Channel names](#channel-names).

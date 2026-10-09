@@ -68,9 +68,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         {
             public String Name { get; init; }
             public LevelType LevelType { get; init; }
-            public Int32 ChannelNumber { get; init; }
+            public Int32[] ChannelNumbers { get; init; }
             public SKColor BackgroundColor { get; init; }
-            public SKColor ForegroundColor { get; init; }
+
+            /// <summary>Single bar colour; <c>null</c> uses the green/yellow/red level zones.</summary>
+            public SKColor? BarColor { get; init; }
         }
 
         private sealed class CallbackRegistration : IDisposable
@@ -140,10 +142,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public String Key { get; set; }
             public String Name { get; set; }
             public LevelType LevelType { get; set; }
-            public Int32 ChannelNumber { get; set; }
-            public Single Value { get; set; }
+            public Int32[] ChannelNumbers { get; set; }
+            public Single[] Values { get; set; }
             public SKColor BackgroundColor { get; set; }
-            public SKColor ForegroundColor { get; set; }
+            public SKColor? BarColor { get; set; }
             public BitmapImage Image { get; set; }
             internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
@@ -314,7 +316,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 {
                     foreach (var snapshot in this._levelSnapshots.Values)
                     {
-                        this._levels.AddChannel(new Levels.Channel { LevelType = snapshot.LevelType, ChannelNumber = snapshot.ChannelNumber });
+                        foreach (var channelNumber in snapshot.ChannelNumbers)
+                        {
+                            this._levels.AddChannel(new Levels.Channel { LevelType = snapshot.LevelType, ChannelNumber = channelNumber });
+                        }
                     }
                 }
 
@@ -512,8 +517,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public static String BuildAdjustmentKey(String api) => $"adjustment:{NormalizeKey(api)}";
 
-        public static String BuildLevelKey(String name, LevelType levelType, Int32 channelNumber, SKColor backgroundColor, SKColor foregroundColor) =>
-            $"level:{BuildLevelConfig(name, backgroundColor, foregroundColor)}:{levelType}:{channelNumber}";
+        public static String BuildLevelKey(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor) =>
+            $"level:{BuildLevelConfig(name, backgroundColor, barColor)}:{levelType}:{String.Join(",", channelNumbers)}";
 
         public static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
             $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{NormalizeRawCommandTarget(api)}";
@@ -590,16 +595,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             };
         }
 
-        public LevelBinding CreateLevelBinding(String name, LevelType levelType, Int32 channelNumber, SKColor backgroundColor, SKColor foregroundColor)
+        public LevelBinding CreateLevelBinding(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor)
         {
             return new LevelBinding
             {
-                StateKey = BuildLevelKey(name, levelType, channelNumber, backgroundColor, foregroundColor),
+                StateKey = BuildLevelKey(name, levelType, channelNumbers, backgroundColor, barColor),
                 Name = name,
                 LevelType = levelType,
-                ChannelNumber = channelNumber,
+                ChannelNumbers = channelNumbers,
                 BackgroundColor = backgroundColor,
-                ForegroundColor = foregroundColor,
+                BarColor = barColor,
             };
         }
 
@@ -708,7 +713,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32 channelNumber, SKColor backgroundColor, SKColor foregroundColor)
+        public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor)
         {
             Boolean changed;
             lock (this._gate)
@@ -718,14 +723,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     Key = key,
                     Name = name,
                     LevelType = levelType,
-                    ChannelNumber = channelNumber,
+                    ChannelNumbers = channelNumbers,
+                    Values = new Single[channelNumbers.Length],
                     BackgroundColor = backgroundColor,
-                    ForegroundColor = foregroundColor,
+                    BarColor = barColor,
                 };
                 changed = this.RefreshLevelTarget(key, false);
             }
 
-            this.AddLevelChannel(levelType, channelNumber);
+            foreach (var channelNumber in channelNumbers)
+            {
+                this.AddLevelChannel(levelType, channelNumber);
+            }
 
             if (changed)
             {
@@ -758,7 +767,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             this.RegisterRawAdjustmentTarget(binding.StateKey, binding.Name, binding.Api, binding.Steps, binding.MinValue, binding.MaxValue, binding.BackgroundColor, binding.ForegroundColor);
 
         public void RegisterLevelTarget(LevelBinding binding) =>
-            this.RegisterLevelTarget(binding.StateKey, binding.Name, binding.LevelType, binding.ChannelNumber, binding.BackgroundColor, binding.ForegroundColor);
+            this.RegisterLevelTarget(binding.StateKey, binding.Name, binding.LevelType, binding.ChannelNumbers, binding.BackgroundColor, binding.BarColor);
 
         public ChannelSnapshot GetChannelSnapshot(String key)
         {
@@ -1001,14 +1010,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var currentValue = (Single)Math.Round(snapshot.Value, 10);
-                return $"{snapshot.Name} - {currentValue:P0}";
+                var peak = snapshot.Values.Length == 0 ? 0 : snapshot.Values.Max();
+                var db = LevelMeterRenderer.LinearToDb(peak);
+                return db <= LevelMeterRenderer.MinDb ? $"{snapshot.Name} - silent" : $"{snapshot.Name} - {db:0} dB";
             }
         }
 
         public String GetLevelDisplayName(LevelBinding binding) => binding == null ? null : this.GetLevelDisplayName(binding.StateKey);
 
-        public BitmapImage GetLevelImage(String key)
+        public BitmapImage GetLevelImage(String key, Int32 width, Int32 height)
         {
             lock (this._gate)
             {
@@ -1017,24 +1027,19 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
+                var cacheKey = $"{width}x{height}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
                     return image;
                 }
 
-                var clamped = Math.Clamp(snapshot.Value, 0, 1);
-                image = DrawingHelper.DrawVolumeBar(
-                    PluginImageSize.Width60,
-                    snapshot.BackgroundColor.ToBitmapColor(),
-                    snapshot.ForegroundColor.ToBitmapColor(),
-                    clamped,
-                    0,
-                    1,
-                    1,
-                    String.Empty,
+                image = LevelMeterRenderer.Render(
+                    snapshot.Values,
                     snapshot.Name,
-                    false);
+                    width,
+                    height,
+                    snapshot.BackgroundColor.ToBitmapColor(),
+                    snapshot.BarColor?.ToBitmapColor());
 
                 snapshot.RenderedImages[cacheKey] = image;
                 snapshot.Image = image;
@@ -1042,7 +1047,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetLevelImage(LevelBinding binding) => binding == null ? null : this.GetLevelImage(binding.StateKey);
+        public BitmapImage GetLevelImage(LevelBinding binding, Int32 width, Int32 height) => binding == null ? null : this.GetLevelImage(binding.StateKey, width, height);
 
         public void UpdateBooleanTargetState(String key, Boolean isOn)
         {
@@ -1426,13 +1431,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            var value = Remote.GetLevel(snapshot.LevelType, snapshot.ChannelNumber);
-            if (snapshot.Value == value)
+            var values = new Single[snapshot.ChannelNumbers.Length];
+            for (var i = 0; i < values.Length; i++)
+            {
+                values[i] = Remote.GetLevel(snapshot.LevelType, snapshot.ChannelNumbers[i]);
+            }
+
+            if (snapshot.Values.AsSpan().SequenceEqual(values))
             {
                 return false;
             }
 
-            snapshot.Value = value;
+            snapshot.Values = values;
             snapshot.RenderedImages.Clear();
             snapshot.Image = null;
 
@@ -1530,8 +1540,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             return ChannelName.Create(isStrip, channelIndex, label);
         }
 
-        private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor foregroundColor) =>
-            $"name={NormalizeKey(name)}|bg={ToKeyColor(backgroundColor)}|fg={ToKeyColor(foregroundColor)}";
+        private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor? barColor) =>
+            $"name={NormalizeKey(name)}|bg={ToKeyColor(backgroundColor)}|bar={(barColor.HasValue ? ToKeyColor(barColor.Value) : "zones")}";
 
         private static String BuildRawCommandConfig(String name, SKColor onColor, SKColor offColor) =>
             $"name={NormalizeKey(name)}|on={ToKeyColor(onColor)}|off={ToKeyColor(offColor)}";

@@ -13,7 +13,7 @@
 - **Channel names** - Action groups use VoiceMeeter's own names (`Physical Out · A1`, `Physical In · In 1 · Mic`) instead of `Bus A`…`Bus H`. See `Helpers/ChannelName`.
 - **Logging in the state manager's `catch` blocks** - Connect and refresh failures now log the exception (part of #24).
 - **#27 Level Display meters never updated** - The state manager now adds every level binding's channel to the `Levels` poller, on registration and after each reconnect, so the poller notifies when a level changes.
-- **#28 Level Display presets pointed at the wrong channels** - `Helpers/LevelChannels` computes channel numbers from the edition (2 per hardware strip, 8 per virtual strip, 8 per bus) and offers presets for every strip and bus, named like the action groups. Saved preset ids still work; bus presets always use the `Output` level type. The fixed `InputChannel`/`OutputChannel` constants are gone.
+- **#28 Level Display presets pointed at the wrong channels** - `Helpers/LevelChannels` computes channel numbers from the edition (2 per hardware strip, 8 per virtual strip, 8 per bus) and offers one stereo preset (left and right bars) per strip and bus, named like the action groups. Saved Left/Right preset ids resolve to the stereo meter; bus presets always use the `Output` level type. Bars use a -60 dB to 0 dB scale with green/yellow/red zones and a baseline, following the Streaming Assistant meter (`Helpers/LevelMeterRenderer`). The fixed `InputChannel`/`OutputChannel` constants are gone.
 - **#29 Unlocked state-manager access** - `Register*Target()` refreshes under `_gate` and notifies after releasing it, and callback removal uses the same lock as subscribe and notify.
 
 ---
@@ -118,7 +118,7 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 **36. Add automated tests and a CI build** (4h)
 - There is no test project, and the only workflow (`draft-release.yml`) runs release-please without building
-- Start with logic that doesn't need VoiceMeeter: `ChannelName`, `LevelChannels`, Raw Command script building and `%toggle%` handling, state-key normalisation and the reconnect backoff
+- Start with logic that doesn't need VoiceMeeter: `ChannelName`, `LevelChannels`, the `LevelMeterRenderer` maths, Raw Command script building and `%toggle%` handling, state-key normalisation and the reconnect backoff
 - Add a `dotnet build` job on pull requests; the Loupedeck SDK reference (`PluginApi.dll`) has to be made available to the runner
 
 ---

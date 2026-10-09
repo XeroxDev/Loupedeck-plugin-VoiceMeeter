@@ -44,14 +44,14 @@ public class LevelsCommand : ActionEditorCommand
     {
         base.IsWidget = true;
         this.DisplayName = "Level Display";
-        this.Description = "Displays audio level meters for VoiceMeeter channels";
+        this.Description = "Displays a stereo level meter for a VoiceMeeter strip or bus";
 
         this.ActionEditor.AddControlEx(
             new ActionEditorTextbox("name", "Display Name", "Label shown on device (e.g., 'Mic', 'Desktop Audio')")
                 .SetRequired()
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorListbox("channel_preset", "Channel Preset", "Select a predefined channel or use custom")
+            new ActionEditorListbox("channel_preset", "Channel Preset", "A strip or bus (left and right together), or Custom for a single channel number")
                 .SetRequired()
         );
         this.ActionEditor.AddControlEx(
@@ -63,11 +63,11 @@ public class LevelsCommand : ActionEditorCommand
                 .SetRequired()
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorTextbox("bgcolor", "Background Color (Optional)", "Hex color for background (e.g., #FF0000 for red)")
+            new ActionEditorTextbox("bgcolor", "Background Color (Optional)", "Hex color for the background (e.g., #202020); black if empty")
                 .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
         );
         this.ActionEditor.AddControlEx(
-            new ActionEditorTextbox("fgcolor", "Foreground Color (Optional)", "Hex color for level bar (e.g., #00FF00 for green)")
+            new ActionEditorTextbox("fgcolor", "Bar Color (Optional)", "Hex color for the level bars (e.g., #00FF00); if empty, bars are green, yellow above -20 dB and red above -10 dB")
                 .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
         );
 
@@ -118,8 +118,7 @@ public class LevelsCommand : ActionEditorCommand
             return null;
         }
 
-        var (name, channel, _, _) = parameters;
-        var binding = this.VmService.StateManager.CreateLevelBinding(name, channel.LevelType, channel.ChannelNumber, parameters.Item3, parameters.Item4);
+        var binding = this.CreateBinding(parameters);
         this.EnsureRegistered(binding);
         return this.VmService.StateManager.GetLevelDisplayName(binding);
     }
@@ -132,10 +131,13 @@ public class LevelsCommand : ActionEditorCommand
             return null;
         }
 
-        var binding = this.VmService.StateManager.CreateLevelBinding(parameters.Item1, parameters.Item2.LevelType, parameters.Item2.ChannelNumber, parameters.Item3, parameters.Item4);
+        var binding = this.CreateBinding(parameters);
         this.EnsureRegistered(binding);
-        return this.VmService.StateManager.GetLevelImage(binding);
+        return this.VmService.StateManager.GetLevelImage(binding, imageWidth, imageHeight);
     }
+
+    private VoiceMeeterStateManager.LevelBinding CreateBinding(LevelParameters parameters) =>
+        this.VmService.StateManager.CreateLevelBinding(parameters.Name, parameters.LevelType, parameters.ChannelNumbers, parameters.BackgroundColor, parameters.BarColor);
 
     private void EnsureRegistered(VoiceMeeterStateManager.LevelBinding binding)
     {
@@ -154,7 +156,9 @@ public class LevelsCommand : ActionEditorCommand
     private static VoiceMeeterConfiguration TryGetConfig() =>
         Remote.Version == RunVoicemeeterParam.None ? null : VoiceMeeterHelper.Config;
 
-    private static Tuple<String, Levels.Channel, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)
+    private sealed record LevelParameters(String Name, LevelType LevelType, Int32[] ChannelNumbers, SKColor BackgroundColor, SKColor? BarColor);
+
+    private static LevelParameters GetParameters(ActionEditorActionParameters actionParameters)
     {
         actionParameters.TryGetString("name", out var name);
         actionParameters.TryGetString("channel_preset", out var preset);
@@ -168,7 +172,8 @@ public class LevelsCommand : ActionEditorCommand
             return null;
         }
 
-        var channelNumber = customChannelNumber;
+        // A custom channel is metered on its own; presets meter left and right together.
+        Int32[] channelNumbers = [customChannelNumber];
         if (!String.IsNullOrEmpty(preset) && preset != LevelChannels.CustomPreset)
         {
             var config = TryGetConfig();
@@ -179,7 +184,7 @@ public class LevelsCommand : ActionEditorCommand
                 return null;
             }
 
-            channelNumber = target.ChannelNumber;
+            channelNumbers = target.ChannelNumbers;
 
             // Input and output levels are numbered separately, so the level type has to match the preset.
             if (target.IsOutput)
@@ -192,12 +197,11 @@ public class LevelsCommand : ActionEditorCommand
             }
         }
 
-        var channel = new Levels.Channel { LevelType = levelType, ChannelNumber = channelNumber };
-
-        return new Tuple<String, Levels.Channel, SKColor, SKColor>(
+        return new LevelParameters(
             String.IsNullOrEmpty(name) ? "Unknown" : name,
-            channel,
-            SKColor.TryParse(bgColor, out var bg) ? bg : ColorHelper.Inactive,
-            SKColor.TryParse(fgColor, out var fg) ? fg : SKColors.White);
+            levelType,
+            channelNumbers,
+            SKColor.TryParse(bgColor, out var bg) ? bg : SKColors.Black,
+            SKColor.TryParse(fgColor, out var fg) ? fg : null);
     }
 }
