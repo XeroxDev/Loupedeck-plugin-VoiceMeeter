@@ -36,7 +36,7 @@ namespace Loupedeck.VoiceMeeterPlugin
             try
             {
                 VoiceMeeterService.Instance.StopService();
-                RemoteWrapper.Logout();
+                Remote.Logout();
             }
             catch
             {

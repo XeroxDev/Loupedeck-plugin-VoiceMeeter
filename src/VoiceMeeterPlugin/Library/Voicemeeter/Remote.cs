@@ -14,6 +14,7 @@
     {
         // Don't keep loading the DLL
         private static IntPtr? _handle;
+        private static volatile Boolean _loggedIn;
         private static ClientApplication ClientApplication { get; set; }
 
         public static RunVoicemeeterParam Version { get; set; }
@@ -274,38 +275,88 @@
             return null;
         }
 
-        public static async Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean retry = true)
+        /// <summary>
+        /// Logs into the Voicemeeter Remote API.
+        /// A login that returns <see cref="LoginResponse.VoicemeeterNotRunning"/> still opens a remote session; the DLL
+        /// attaches to Voicemeeter by itself once it is launched. That session is kept open and later calls only probe
+        /// for the server instead of logging in again (a second login would return <see cref="LoginResponse.AlreadyLoggedIn"/>).
+        /// </summary>
+        public static async Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean startIfMissing = true)
         {
-            while (true)
+            if (!_loggedIn)
             {
-                PluginLog.Verbose($"VM login attempt: retry={retry}, requestedType={voicemeeterType}");
-                var response = (LoginResponse)RemoteWrapper.LoginVoicemeeter();
+                var response = LoginOnce();
+                if (response == LoginResponse.AlreadyLoggedIn)
+                {
+                    // A session we did not track is still open; reset it and try once more.
+                    PluginLog.Warning("VM login attempt: unexpected existing session, logging out and retrying");
+                    RemoteWrapper.Logout();
+                    response = LoginOnce();
+                }
+
                 switch (response)
                 {
                     case LoginResponse.Ok:
-                    case LoginResponse.AlreadyLoggedIn:
+                        _loggedIn = true;
                         PluginLog.Verbose("VM login attempt: connected");
+                        // Prime the parameter cache so the first reads return current values.
+                        IsParametersDirty();
                         return true;
 
                     case LoginResponse.VoicemeeterNotRunning:
-                        if (retry)
-                        {
-                            // Run voicemeeter program
-                            PluginLog.Warning($"VM login attempt: not running, starting requestedType={voicemeeterType}");
-                            Start(voicemeeterType);
-
-                            await Task.Delay(2000).ConfigureAwait(false);
-                            retry = false;
-                            continue;
-                        }
-
-                        PluginLog.Warning("VM login attempt: not running and retry disabled");
+                        _loggedIn = true;
+                        PluginLog.Info("VM login attempt: session open, waiting for Voicemeeter to start");
                         break;
-                }
 
-                PluginLog.Warning($"VM login attempt: failed with response={response}");
-                return false;
+                    default:
+                        PluginLog.Warning($"VM login attempt: failed with response={response}");
+                        return false;
+                }
             }
+
+            if (IsServerAvailable())
+            {
+                PluginLog.Info("VM login attempt: Voicemeeter is now available");
+                IsParametersDirty();
+                return true;
+            }
+
+            if (startIfMissing)
+            {
+                PluginLog.Warning($"VM login attempt: not running, starting requestedType={voicemeeterType}");
+                Start(voicemeeterType);
+                await Task.Delay(2000).ConfigureAwait(false);
+
+                if (IsServerAvailable())
+                {
+                    IsParametersDirty();
+                    return true;
+                }
+            }
+
+            PluginLog.Verbose("VM login attempt: Voicemeeter not running");
+            return false;
+        }
+
+        /// <summary>
+        /// Closes the remote session opened by <see cref="Login"/>.
+        /// </summary>
+        public static void Logout()
+        {
+            _loggedIn = false;
+            RemoteWrapper.Logout();
+        }
+
+        private static LoginResponse LoginOnce()
+        {
+            PluginLog.Verbose("VM login attempt: calling login");
+            return (LoginResponse)RemoteWrapper.LoginVoicemeeter();
+        }
+
+        private static Boolean IsServerAvailable()
+        {
+            var type = 0;
+            return RemoteWrapper.GetVoicemeeterType(ref type) == 0;
         }
 
         private static void TestResult(Int32 result)

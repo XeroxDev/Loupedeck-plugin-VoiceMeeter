@@ -20,6 +20,11 @@
                 ? RemoteWrapper64.InternalRunVoicemeeter(voicemeterType)
                 : RemoteWrapper32.InternalRunVoicemeeter(voicemeterType);
 
+        internal static Int32 GetVoicemeeterType(ref Int32 type) =>
+            Environment.Is64BitProcess
+                ? RemoteWrapper64.GetVoicemeeterType(ref type)
+                : RemoteWrapper32.GetVoicemeeterType(ref type);
+
         internal static Int32 GetParameter(String szParamName, ref Single value) =>
             Environment.Is64BitProcess
                 ? RemoteWrapper64.GetParameter(szParamName, ref value)
@@ -67,6 +72,11 @@
 
         [DllImport("VoicemeeterRemote.dll", EntryPoint = "VBVMR_RunVoicemeeter")]
         internal static extern Int32 InternalRunVoicemeeter(Int32 voicemeterType);
+
+        // returns 0: OK, -1: cannot get client, -2: no server.
+        // long __stdcall VBVMR_GetVoicemeeterType(long * pType);
+        [DllImport("VoicemeeterRemote.dll", EntryPoint = "VBVMR_GetVoicemeeterType")]
+        internal static extern Int32 GetVoicemeeterType(ref Int32 type);
 
         // Get/Set Parameters return codes
         // returns 0: OK (no error).
@@ -133,6 +143,11 @@
 
         [DllImport("VoicemeeterRemote64.dll", EntryPoint = "VBVMR_RunVoicemeeter")]
         internal static extern Int32 InternalRunVoicemeeter(Int32 voicemeterType);
+
+        // returns 0: OK, -1: cannot get client, -2: no server.
+        // long __stdcall VBVMR_GetVoicemeeterType(long * pType);
+        [DllImport("VoicemeeterRemote64.dll", EntryPoint = "VBVMR_GetVoicemeeterType")]
+        internal static extern Int32 GetVoicemeeterType(ref Int32 type);
 
         // Get/Set Parameters return codes
         // returns 0: OK (no error).

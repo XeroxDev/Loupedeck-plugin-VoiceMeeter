@@ -6,7 +6,7 @@
         {
             try
             {
-                RemoteWrapper.Logout();
+                Remote.Logout();
             }
             catch (Exception)
             {
