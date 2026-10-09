@@ -211,6 +211,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 - `Boolean Connected`
 - `Task StartAsync(ClientApplication application)` - Makes one connection attempt, then starts the background reconnect loop
 - `void Stop()` - Stops reconnecting, disconnects, clears all callbacks and cached state
+- `void Dispose()` - Same as `Stop()`; later connection attempts are ignored
 
 **Reconnect behaviour:**
 - While disconnected, retries after 1 s, doubling the wait up to 10 s
@@ -232,10 +233,22 @@ public sealed class VoiceMeeterStateManager : IDisposable
 
 **Typical use from an action:**
 1. `Create*Binding(...)` - Build the binding
-2. `Register*Target(binding)` - Start tracking it. Reads the current value under the state lock and notifies subscribers if it changed. Level bindings also add their channel to the `Levels` poller.
-3. `Subscribe(binding, callback)` - Get a callback when its cached state changes; dispose the result in `OnUnload`
-4. `Get*Image(binding, ...)`, `GetChannelSnapshot(binding)`, `GetBooleanDisplayName(...)`, `GetLevelDisplayName(...)` - Read cached state and images
-5. After writing to VoiceMeeter, `Update*State(binding, ...)` - Update the cache so the button redraws immediately
+2. `Register*Target(binding)` - Start tracking it. Reads the current value under the state lock and notifies subscribers if it changed. Level bindings also add their channels to the `Levels` poller. Each method also has an overload taking the state key and the binding's fields separately.
+3. `Subscribe(binding, callback)` (or `Subscribe(String key, Action callback)`) - Get a callback when its cached state changes, and once straight away if it is already cached; dispose the result in `OnUnload`
+4. Read cached state and images (see below)
+5. After writing to VoiceMeeter, `Update*State(binding, ...)` - Update the cache so the button redraws immediately: `UpdateBooleanTargetState`, `UpdateAdjustmentTargetState`, `UpdateRawCommandState`, `UpdateRawAdjustmentState`
+
+**Reading cached state** (each also has an overload taking the state key):
+
+| Binding | State | Images and names |
+|---|---|---|
+| `BooleanBinding` | `GetChannelSnapshot(binding)` | `GetBooleanImage(binding, state, parameterName = null)`, `GetBooleanDisplayName(binding, state)` |
+| `AdjustmentBinding` | `GetChannelSnapshot(binding)` | `GetAdjustmentImage(binding, imageSize)` |
+| `RawCommandBinding` | `GetRawCommandState(binding)` | `GetRawCommandImage(binding)` |
+| `RawAdjustmentBinding` | `GetRawAdjustmentValue(binding)` | `GetRawAdjustmentImage(binding)` |
+| `LevelBinding` | `GetLevelSnapshot(binding)` | `GetLevelImage(binding, width, height)`, `GetLevelDisplayName(binding)` |
+
+**Snapshot types:** `ChannelSnapshot` (`Label`, `Value`, `IsMuted`, `IsOn`; booleans and adjustments), `RawCommandSnapshot`, `RawAdjustmentSnapshot` and `LevelSnapshot` (`Values` per channel). All derive from `CachedSnapshot`, which holds the `Key` and the rendered images. Treat snapshots as read-only; change state through `Update*State`.
 
 **Other:**
 - `String GetChannelGroupName(Boolean isStrip, Int32 channelIndex)` - See [Channel names](#channel-names)
@@ -271,7 +284,7 @@ RunVoicemeeterParam Version { get; set; } // edition in use
 ```csharp
 Single GetParameter(String parameter)
 Boolean TryGetBooleanParameter(String parameter, out Boolean value) // reads a 0/1 parameter without reporting an error; false if unreadable
-String GetTextParameter(String parameter)
+String GetTextParameter(String parameter)       // null if the call fails
 void SetParameter(String parameter, Single value)
 void SetTextParameter(String parameter, String value)
 void SetParameters(String script)    // runs a VoiceMeeter script
@@ -326,10 +339,10 @@ public sealed class Levels : IObservable<Single[]>, IDisposable
 }
 ```
 
+Both pollers are created and disposed by `VoiceMeeterStateManager` on connect and disconnect.
+
 ### VoicemeeterClient
 The `IDisposable` returned by `Remote.Initialize()`. Disposing it calls `Remote.Logout()`.
-
-Both pollers are created and disposed by `VoiceMeeterStateManager` on connect and disconnect.
 
 ### Enums
 
@@ -337,7 +350,11 @@ Both pollers are created and disposed by `VoiceMeeterStateManager` on connect an
 public enum RunVoicemeeterParam { None = 0, Voicemeeter = 1, VoicemeeterBanana = 2, VoicemeeterPotato = 3 }
 
 public enum LevelType { PreFaderInput = 0, PostFaderInput = 1, PostMuteInput = 2, Output = 3 }
+
+public enum LoginResponse { AlreadyLoggedIn = -2, NoClient = -1, Ok = 0, VoicemeeterNotRunning = 1 } // VBVMR_Login results
 ```
+
+`VoicemeeterCommand` holds the command parameter names used by `Remote`: `Shutdown`, `Show`, `Restart`, `Eject`, `Reset`, `Save` and `Load` (`"Command.Shutdown"` and so on).
 
 ---
 
@@ -360,6 +377,8 @@ VoiceMeeterHelper.GetBusCount()      // A + B buses
 | Banana | 3 | 2 | 3 | 2 | 5 |
 | Potato | 5 | 3 | 5 | 3 | 8 |
 
+`VoiceMeeterHelper.Config` returns the `VoiceMeeterConfiguration` for `Remote.Version`, rebuilt when the version changes. `VoiceMeeterConfiguration` has `Version`, `HardwareInputCount`, `VirtualInputCount`, `StripACount`, `StripBCount`, `TotalStripCount`, `TotalBusCount` and `static FromVersion(RunVoicemeeterParam version)`, which throws for `None`.
+
 Bus actions create one parameter per bus using `GetBusCount()`. `ChannelName` uses `StripACount` to tell A buses from B buses.
 
 ### AdjustmentLimits
@@ -374,6 +393,10 @@ Maps strips and buses to level channel numbers, and builds and resolves the Leve
 | `Output` | 8 channels per bus, A buses then B buses | A1 L = 0, A2 L = 8, B1 L = 40 |
 
 ```csharp
+const String CustomPreset = "preset_custom"
+sealed record Preset(String Id, String DisplayName, String Description)
+sealed record Target(Int32[] ChannelNumbers, Boolean IsOutput)
+
 static Int32 GetInputChannel(VoiceMeeterConfiguration config, Int32 stripIndex) // left channel; right is +1
 static Int32 GetOutputChannel(Int32 busIndex)                                     // left channel; right is +1
 static IEnumerable<Preset> GetPresets(VoiceMeeterConfiguration config)            // one stereo preset per strip and bus
@@ -393,6 +416,14 @@ static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 heigh
 ```
 
 The scale, zones and baseline follow the meter in the Streaming Assistant (OBS) plugin, which was tuned on a device.
+
+### RateLimitedLog
+Internal. Logs a repeating warning at most once per interval and adds the number of skipped warnings to the next one. Used for refresh failures in the state manager and for exceptions from `Remote.IsParametersDirty()`, both once a minute.
+
+```csharp
+RateLimitedLog(TimeSpan interval)
+void Warning(Exception ex, String message)
+```
 
 ### ChannelName
 Builds the names shown for a strip or bus. See [Channel names](#channel-names).
@@ -483,7 +514,7 @@ public class StripMuteCommand : BooleanBaseCommand
 ```csharp
 public class StripGainAdjustment : SingleBaseAdjustment
 {
-    public StripGainAdjustment() : base(true, true, -60, 12) =>
+    public StripGainAdjustment() : base(true, true, AdjustmentLimits.GainMin, AdjustmentLimits.GainMax) =>
         this.CreateCommands(
             VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
             "Gain",
@@ -496,7 +527,7 @@ public class StripGainAdjustment : SingleBaseAdjustment
 ```csharp
 public class VirtualInputPanYAdjustment : SingleBaseAdjustment
 {
-    public VirtualInputPanYAdjustment() : base(true, true, -5, 5, 10) =>
+    public VirtualInputPanYAdjustment() : base(true, true, AdjustmentLimits.PanMin, AdjustmentLimits.PanMax, AdjustmentLimits.PanScale) =>
         this.CreateCommands(
             VoiceMeeterHelper.GetVirtualInputCount(),
             "Pan_y",
@@ -528,6 +559,7 @@ description: Control your VoiceMeeter audio mixer with your Loupedeck device.
 pluginFileName: VoiceMeeterPlugin.dll
 version: 4.3.1
 author: XeroxDev
+copyright: Copyright © 2022-2024 Dominic Ris. All rights reserved.
 pluginFolderWin: .
 supportedDevices:
   - LoupedeckCtFamily
@@ -535,6 +567,9 @@ pluginCapabilities:
   - HasApplication
 minimumLoupedeckVersion: 6.0.0
 license: MIT
+licenseUrl: https://opensource.org/licenses/MIT
+supportPageUrl: https://x.xeroxdev.de/s/discord
+homePageUrl: https://help.xeroxdev.de/en/loupedeck/voicemeeter/home
 ```
 
 ---

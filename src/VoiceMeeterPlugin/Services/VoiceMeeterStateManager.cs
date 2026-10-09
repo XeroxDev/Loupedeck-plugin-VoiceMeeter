@@ -89,7 +89,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             public void Dispose()
             {
-                // Same lock as Subscribe() and NotifyKeyChanged(), which read and copy this list.
+                // Same lock as Subscribe() and NotifyChanged(), which read and copy this list.
                 lock (this._gate)
                 {
                     this._callbacks.Remove(this._callback);
@@ -222,8 +222,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private Boolean _disposed;
 
         public Boolean Connected => this._connected;
-
-        public event Action Changed;
 
         public async Task StartAsync(ClientApplication application)
         {
@@ -525,17 +523,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public IDisposable Subscribe(BindingDescriptor binding, Action callback) => binding == null ? null : this.Subscribe(binding.StateKey, callback);
 
-        public static String BuildBooleanKey(String api) => $"boolean:{NormalizeKey(api)}";
+        private static String BuildBooleanKey(String api) => $"boolean:{NormalizeKey(api)}";
 
-        public static String BuildAdjustmentKey(String api) => $"adjustment:{NormalizeKey(api)}";
+        private static String BuildAdjustmentKey(String api) => $"adjustment:{NormalizeKey(api)}";
 
-        public static String BuildLevelKey(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor) =>
+        private static String BuildLevelKey(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor) =>
             $"level:{BuildLevelConfig(name, backgroundColor, barColor)}:{levelType}:{String.Join(",", channelNumbers)}";
 
-        public static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
+        private static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
             $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{NormalizeRawCommandTarget(api)}";
 
-        public static String BuildRawAdjustmentKey(String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor) =>
+        private static String BuildRawAdjustmentKey(String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor) =>
             $"raw-adjustment:{BuildRawAdjustmentConfig(name, steps, minValue, maxValue, backgroundColor, foregroundColor)}:{NormalizeKey(api)}";
 
         public BooleanBinding CreateBooleanBinding(Boolean isStrip, Boolean isMultiAction, String command, Int32 offset, Int32 mainIndex, Int32 actionIndex, String displayName, SKColor activeColor, SKColor inactiveColor)
@@ -1379,12 +1377,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private void NotifyChanged(String key)
         {
-            this.NotifyKeyChanged(key);
-            this.Changed?.Invoke();
-        }
-
-        private void NotifyKeyChanged(String key)
-        {
             Action[] callbacks;
             lock (this._gate)
             {
@@ -1399,15 +1391,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private void NotifyChanged(IEnumerable<String> keys)
         {
-            var keyList = keys.Distinct(StringComparer.Ordinal).ToArray();
-            foreach (var key in keyList)
+            foreach (var key in keys.Distinct(StringComparer.Ordinal))
             {
-                this.NotifyKeyChanged(key);
-            }
-
-            if (keyList.Length > 0)
-            {
-                this.Changed?.Invoke();
+                this.NotifyChanged(key);
             }
         }
 
