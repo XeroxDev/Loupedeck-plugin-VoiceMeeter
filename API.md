@@ -328,6 +328,11 @@ public sealed class Parameters : IObservable<Int32>, IDisposable
 ### Levels
 Polls `Remote.GetLevel` for every channel added with `AddChannel` every 75 ms and publishes the levels (in the order the channels were added) when any of them changes (`DistinctUntilChanged`). With no channels it never publishes, so the state manager adds the channel of every registered level binding, both on registration and when it creates a new poller after connecting. Like `Parameters`, polling runs while subscribed and stops for good on `Dispose()`.
 
+Diagnostics:
+- A warning, at most every 30 s, when two polls are 1 s or more apart. A slow subscriber also delays the next poll, so this catches slow refreshes as well as slow reads. The state manager also warns when a single level refresh takes 250 ms or more.
+- An Info heartbeat every 5 minutes: polls, channels, stalls, the longest gap between polls and the slowest read.
+- `Remote.GetLevel` logs a failed read (any result other than `0` or `-3`, "no level available") at most once a minute.
+
 ```csharp
 public sealed class Levels : IObservable<Single[]>, IDisposable
 {
@@ -420,11 +425,12 @@ static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 heigh
 The scale, zones and baseline follow the meter in the Streaming Assistant (OBS) plugin, which was tuned on a device.
 
 ### RateLimitedLog
-Internal. Logs a repeating warning at most once per interval and adds the number of skipped warnings to the next one. Used for refresh failures in the state manager and for exceptions from `Remote.IsParametersDirty()`, both once a minute.
+Internal. Logs a repeating warning at most once per interval and adds the number of skipped warnings to the next one. Used once a minute for refresh failures in the state manager, exceptions from `Remote.IsParametersDirty()` and failed `Remote.GetLevel` reads. Level-poll stalls, slow level refreshes and slow Level Display redraws use it every 30 s.
 
 ```csharp
 RateLimitedLog(TimeSpan interval)
 void Warning(Exception ex, String message)
+void Warning(String message)
 ```
 
 ### ChannelName

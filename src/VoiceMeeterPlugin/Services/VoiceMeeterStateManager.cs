@@ -1,5 +1,6 @@
 namespace Loupedeck.VoiceMeeterPlugin.Services
 {
+    using System.Diagnostics;
     using System.Globalization;
 
     using Extensions;
@@ -202,6 +203,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private readonly Dictionary<String, RawAdjustmentSnapshot> _rawAdjustmentSnapshots = new(StringComparer.Ordinal);
         private readonly Dictionary<String, LevelSnapshot> _levelSnapshots = new(StringComparer.Ordinal);
         private readonly RateLimitedLog _refreshFailureLog = new(TimeSpan.FromSeconds(60));
+
+        // A level refresh includes the subscribers' callbacks; anything this slow holds up the next level poll.
+        private static readonly TimeSpan SlowLevelRefreshThreshold = TimeSpan.FromMilliseconds(250);
+        private readonly RateLimitedLog _slowLevelRefreshLog = new(TimeSpan.FromSeconds(30));
 
         // Channel names read during one RefreshFromParameters() pass, so each label is read once per pass rather than
         // once per binding. Only used under _gate; null outside a pass.
@@ -1160,6 +1165,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return;
             }
 
+            var startedAt = Stopwatch.GetTimestamp();
             try
             {
                 List<String> changedKeys = [];
@@ -1183,6 +1189,12 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             catch (Exception ex)
             {
                 this.HandleRefreshFailure("levels", ex);
+            }
+
+            var elapsed = Stopwatch.GetElapsedTime(startedAt);
+            if (elapsed >= SlowLevelRefreshThreshold)
+            {
+                this._slowLevelRefreshLog.Warning($"VM levels: refresh took {elapsed.TotalMilliseconds:0} ms");
             }
         }
 

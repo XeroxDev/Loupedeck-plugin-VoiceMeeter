@@ -15,6 +15,22 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
 
         public void Warning(Exception ex, String message)
         {
+            if (this.TryEnter(message, out var text))
+            {
+                PluginLog.Warning(ex, text);
+            }
+        }
+
+        public void Warning(String message)
+        {
+            if (this.TryEnter(message, out var text))
+            {
+                PluginLog.Warning(text);
+            }
+        }
+
+        private Boolean TryEnter(String message, out String text)
+        {
             Int32 suppressed;
             lock (this._lock)
             {
@@ -22,7 +38,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
                 if (now - this._lastLogUtc < this._interval)
                 {
                     this._suppressed++;
-                    return;
+                    text = null;
+                    return false;
                 }
 
                 this._lastLogUtc = now;
@@ -30,7 +47,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
                 this._suppressed = 0;
             }
 
-            PluginLog.Warning(ex, suppressed > 0 ? $"{message} ({suppressed} similar failures suppressed)" : message);
+            text = suppressed > 0 ? $"{message} ({suppressed} similar failures suppressed)" : message;
+            return true;
         }
     }
 }

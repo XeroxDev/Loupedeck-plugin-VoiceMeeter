@@ -181,9 +181,17 @@
         public static Single GetLevel(LevelType type, Int32 channel)
         {
             Single value = 0;
-            TestLevelResult(RemoteWrapper.GetLevel((Int32)type, channel, ref value));
+            var result = RemoteWrapper.GetLevel((Int32)type, channel, ref value);
+            if (result != 0 && result != -3)
+            {
+                LevelFailureLog.Warning($"VM levels: GetLevel({type}, {channel}) returned {result}");
+            }
+
+            TestLevelResult(result);
             return value;
         }
+
+        private static readonly RateLimitedLog LevelFailureLog = new(TimeSpan.FromSeconds(60));
 
         private static void TestLevelResult(Int32 result)
         {
