@@ -23,6 +23,7 @@
 - **#35 Fractional dial values** - Dials step from the exact value, so -12.5 dB steps to -11.5 instead of jumping to a whole number first.
 - **#30 Running edition** - After each login, `Remote.TryGetRunningVersion()` reads the running edition (`VBVMR_GetVoicemeeterType`). If it differs from the installed one, the plugin logs a warning and switches to it; `VoiceMeeterHelper.Config` follows. Actions already created keep their channel counts until the plugin reloads, as the warning says.
 - **#31 Label reads** - Each parameter refresh reads a channel's label at most once and shares it between all bindings on that channel, instead of once per binding (100+ reads per poll on Potato).
+- **Level Display froze while another meter was silent** - `LevelsCommand` kept a single binding and subscription, so with two meters only the one drawn last triggered redraws, and every redraw swapped the subscription (whose immediate callback requested another redraw). Each binding now keeps its own subscription, and changes are combined into redraws at about 15 fps. The level poller, the level refresh and the Level Display redraws log stalls and a 5-minute heartbeat; failed `GetLevel` reads are logged; and a poller that faults reconnects instead of stopping silently.
 - **#32 Hidden `IsParametersDirty()` errors** - An exception is logged at most once a minute (`Helpers/RateLimitedLog`, also used for refresh failures) and returned as `-1`, so repeated failures reach the three-strikes disconnect instead of freezing buttons silently.
 
 ---

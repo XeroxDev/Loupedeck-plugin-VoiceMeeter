@@ -175,6 +175,10 @@ Preset ids are `preset_strip1`, `preset_vaio`, `preset_a1`, `preset_b1` and so o
 
 The action's display name is the name plus the louder channel in dB (e.g. `Mic - -18 dB`, or `Mic - silent`).
 
+**Redrawing:** one command instance serves every Level Display button, and an action-editor command can only redraw all of its buttons at once (`ActionImageChanged()`). Each button's binding has its own subscription, kept until unload. A level change only marks the meters dirty, and a timer redraws them at most every 66 ms (about 15 fps), however often levels change. Diagnostics:
+- A warning, at most every 30 s, when a meter was on screen and the host hasn't asked for images 1 s after a redraw request.
+- An Info heartbeat every 5 minutes: bindings, redraws requested, images served, slow redraws, and the worst redraw latency.
+
 ### LoadCommand
 Loads a VoiceMeeter settings file. It is a profile action that asks for a path.
 
