@@ -16,7 +16,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
         public static VoiceMeeterConfiguration FromVersion(RunVoicemeeterParam version) =>
             version switch
             {
-                RunVoicemeeterParam.Voicemeeter => new() { Version = version, HardwareInputCount = 2, VirtualInputCount = 1, StripACount = 2, StripBCount = 1 },
+                RunVoicemeeterParam.Voicemeeter => new() { Version = version, HardwareInputCount = 2, VirtualInputCount = 1, StripACount = 1, StripBCount = 1 },
                 RunVoicemeeterParam.VoicemeeterBanana => new() { Version = version, HardwareInputCount = 3, VirtualInputCount = 2, StripACount = 3, StripBCount = 2 },
                 RunVoicemeeterParam.VoicemeeterPotato => new() { Version = version, HardwareInputCount = 5, VirtualInputCount = 3, StripACount = 5, StripBCount = 3 },
                 _ => throw new InvalidOperationException($"Unknown VoiceMeeter version: {version}")

@@ -385,7 +385,7 @@ VoiceMeeterHelper.GetBusCount()      // A + B buses
 
 | Edition | Hardware inputs | Virtual inputs | A buses (`StripACount`) | B buses (`StripBCount`) | Buses (`TotalBusCount`) |
 |---|---|---|---|---|---|
-| Voicemeeter | 2 | 1 | 2 | 1 | 3 |
+| Voicemeeter | 2 | 1 | 1 | 1 | 2 |
 | Banana | 3 | 2 | 3 | 2 | 5 |
 | Potato | 5 | 3 | 5 | 3 | 8 |
 
