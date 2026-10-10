@@ -9,7 +9,7 @@
 - [Testing](#testing)
 - [Packaging](#packaging)
 
-For class-level details, see [API.md](API.md).
+For class-level details, see [API.md](API.md). For the VoiceMeeter Remote API itself (DLL functions and parameter names), see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md).
 
 ## Architecture Overview
 
@@ -186,6 +186,8 @@ Remote.Load(@"C:\path\to\settings.xml");
 ```
 
 If you write directly, the state manager will pick up the change on its next poll (within ~50 ms).
+
+For every parameter name, the DLL functions and the script syntax, see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md).
 
 ## Testing
 

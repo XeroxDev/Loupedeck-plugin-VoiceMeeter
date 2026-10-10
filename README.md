@@ -67,7 +67,7 @@ The **Raw Command** action can toggle any VoiceMeeter parameter or run several c
 | API | A parameter name, or a script (see below) |
 | On Color / Off Color | Optional button colours in hex, e.g. `#FF0000` |
 
-Parameter names follow the [VoiceMeeter Remote API](https://voicemeeter.com/developer.htm), e.g. `Strip[0].Mute`, `Bus[1].Mono`, `Strip[2].A1`. Strips and buses are numbered from 0.
+Parameter names follow the [VoiceMeeter Remote API](https://voicemeeter.com/developer.htm), e.g. `Strip[0].Mute`, `Bus[1].Mono`, `Strip[2].A1`. Strips and buses are numbered from 0. For the full list of parameters, see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md#parameters).
 
 ### Single parameter
 

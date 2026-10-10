@@ -314,6 +314,8 @@ void Save(String configurationFileName)
 - `Strip[0].Label`, `Bus[0].Label` - Text
 - `Bus[0].Gain`, `Bus[0].Mute`, `Bus[0].Mono`
 
+For every DLL function and parameter name, see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md).
+
 ---
 
 ### Parameters
