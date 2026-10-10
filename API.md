@@ -217,6 +217,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 - While disconnected, retries after 1 s, doubling the wait up to 10 s
 - The wait only resets to 1 s after a session that stayed connected for at least 10 s, so a connection that drops straight after connecting can't cause a tight reconnect loop. Reconnect signals raised while waiting are absorbed rather than triggering an immediate retry.
 - While connected, a negative result from the parameter poller counts as a failure. After 3 failures in a row the session is dropped and the reconnect loop starts. Failures during the first 5 s after connecting are ignored.
+- If a poller faults (its `onError` runs), the error is logged and the session is dropped, so the reconnect loop starts new pollers instead of leaving a poller that has stopped for good.
 - An exception while refreshing cached state drops the session only if `Remote.IsServerAvailable()` says VoiceMeeter is unreachable. Otherwise (e.g. a faulty subscriber callback) it is logged, at most once a minute with a count of suppressed failures (`Helpers/RateLimitedLog`), and the session is kept.
 - Each parameter refresh reads every channel label at most once and shares it between the bindings on that channel.
 - Logging stays quiet while VoiceMeeter is not running: the first failed attempt is logged, then a reminder every 5 minutes. A dropped session logs how long it lasted.

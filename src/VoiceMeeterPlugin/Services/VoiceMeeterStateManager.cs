@@ -321,7 +321,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 this._parametersSubscription?.Dispose();
                 this._parameters?.Dispose();
                 this._parameters = new Parameters();
-                this._parametersSubscription = this._parameters.Subscribe(response => this.OnParametersPolled(response));
+                this._parametersSubscription = this._parameters.Subscribe(
+                    response => this.OnParametersPolled(response),
+                    ex => this.OnPollerFaulted("parameters", ex),
+                    () => PluginLog.Verbose("VM parameters: polling stopped"));
                 PluginLog.Verbose("VM connect: parameter polling subscribed");
 
                 this._levelsSubscription?.Dispose();
@@ -338,7 +341,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     }
                 }
 
-                this._levelsSubscription = this._levels.Subscribe(_ => this.RefreshFromLevels());
+                this._levelsSubscription = this._levels.Subscribe(
+                    _ => this.RefreshFromLevels(),
+                    ex => this.OnPollerFaulted("levels", ex),
+                    () => PluginLog.Verbose("VM levels: polling stopped"));
                 PluginLog.Verbose("VM connect: level polling subscribed");
             }
 
@@ -400,6 +406,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             {
                 // Expected on shutdown.
             }
+        }
+
+        /// <summary>
+        /// A faulted poller never ticks again, so the session is dropped and the reconnect loop starts fresh pollers.
+        /// </summary>
+        private void OnPollerFaulted(String source, Exception ex)
+        {
+            PluginLog.Error(ex, $"VM {source}: polling faulted, reconnecting");
+            this.DisconnectSession();
         }
 
         private void OnParametersPolled(Int32 response)
