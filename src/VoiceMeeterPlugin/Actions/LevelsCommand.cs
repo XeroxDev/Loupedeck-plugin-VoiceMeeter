@@ -37,8 +37,10 @@ using SkiaSharp;
 public class LevelsCommand : ActionEditorCommand
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.LevelBinding _binding;
+
+    // One action instance serves every Level Display on the device: track each target it registered.
+    private TargetRegistry<Object> _targets;
+    private RedrawCoalescer _redraw;
 
     public LevelsCommand()
     {
@@ -73,13 +75,23 @@ public class LevelsCommand : ActionEditorCommand
         this.VmService = VoiceMeeterService.Instance;
     }
 
+    protected override Boolean OnLoad()
+    {
+        // Every redraw makes the Logi service fetch and push all level buttons, so meters run at 10 fps.
+        this._redraw = new RedrawCoalescer(() => this.ActionImageChanged(), VoiceMeeterStateManager.LevelInterval);
+        this._targets = new TargetRegistry<Object>(
+            key => this.VmService.StateManager.UnregisterLevelTarget(key),
+            () => this._redraw?.Request());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
-        {
-            this._subscription.Dispose();
-            this._subscription = null;
-        }
+        this._targets?.Dispose();
+        this._targets = null;
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -113,16 +125,21 @@ public class LevelsCommand : ActionEditorCommand
 
     private void EnsureRegistered(VoiceMeeterStateManager.LevelBinding binding)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        var targets = this._targets;
+        if (targets == null)
+        {
+            // Not loaded yet: register so the image can be drawn, without tracking.
+            this.VmService.StateManager.RegisterLevelTarget(binding);
+            return;
+        }
+
+        if (!targets.Touch(binding.StateKey))
         {
             return;
         }
 
-        this._binding = binding;
         this.VmService.StateManager.RegisterLevelTarget(binding);
-
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () => this.ActionImageChanged());
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request()));
     }
 
     private static Tuple<String, Levels.Channel, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)

@@ -102,6 +102,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public Boolean IsMuted { get; set; }
             public Boolean IsOn { get; set; }
             public BitmapImage Image { get; set; }
+            internal DateTime LabelReadUtc { get; set; }
             internal readonly Dictionary<String, BitmapImage> RenderedImages = new(StringComparer.Ordinal);
         }
 
@@ -170,6 +171,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public Int32 ScaleFactor { get; init; }
         }
 
+        /// <summary>How often levels are read and level buttons redrawn. No point reading faster than drawing.</summary>
+        public static readonly TimeSpan LevelInterval = TimeSpan.FromMilliseconds(100);
+
         private readonly object _gate = new();
         private readonly object _connectionGate = new();
         private readonly SemaphoreSlim _reconnectSignal = new(0, 1);
@@ -205,6 +209,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             PluginLog.Info("VM state manager: start requested");
             this.Stop();
             this._application = application;
+            PerfCounters.Describe = this.DescribeTargets;
+            PerfCounters.Start();
 
             await this.TryConnectAsync().ConfigureAwait(false);
 
@@ -300,9 +306,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 this._levelsSubscription?.Dispose();
                 this._levels?.Dispose();
-                this._levels = new Levels();
+                this._levels = new Levels((Int32)LevelInterval.TotalMilliseconds);
                 this._levelsSubscription = this._levels.Subscribe(_ => this.RefreshFromLevels());
                 PluginLog.Verbose("VM connect: level polling subscribed");
+            }
+
+            // Hand the new level timer every channel registered so far (including before a reconnect).
+            lock (this._gate)
+            {
+                foreach (var snapshot in this._levelSnapshots.Values)
+                {
+                    this._levels?.AddChannel(new Levels.Channel { LevelType = snapshot.LevelType, ChannelNumber = snapshot.ChannelNumber });
+                }
             }
 
             PluginLog.Info("VM sync: refresh-all start");
@@ -395,7 +410,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             this._consecutiveDirtyFailures = 0;
-            this.RefreshFromParameters();
+            this.RequestParameterRefresh();
         }
 
         private void DisconnectSession(Boolean signalReconnect = true)
@@ -627,10 +642,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             this.RefreshAdjustmentTarget(key);
         }
 
+        // The raw/level keys encode the full button configuration, so an existing key means an identical
+        // target is already registered: keep its snapshot (state + rendered images) instead of replacing it.
         public void RegisterRawCommandTarget(String key, String name, String api, SKColor onColor, SKColor offColor)
         {
             lock (this._gate)
             {
+                if (this._rawCommandSnapshots.ContainsKey(key))
+                {
+                    return;
+                }
+
                 this._rawCommandSnapshots[key] = new RawCommandSnapshot
                 {
                     Key = key,
@@ -648,6 +670,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         {
             lock (this._gate)
             {
+                if (this._rawAdjustmentSnapshots.ContainsKey(key))
+                {
+                    return;
+                }
+
                 this._rawAdjustmentSnapshots[key] = new RawAdjustmentSnapshot
                 {
                     Key = key,
@@ -668,6 +695,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         {
             lock (this._gate)
             {
+                if (this._levelSnapshots.ContainsKey(key))
+                {
+                    return;
+                }
+
                 this._levelSnapshots[key] = new LevelSnapshot
                 {
                     Key = key,
@@ -677,9 +709,64 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     BackgroundColor = backgroundColor,
                     ForegroundColor = foregroundColor,
                 };
+
+                // The level timer only ticks for channels it knows about.
+                this._levels?.AddChannel(new Levels.Channel { LevelType = levelType, ChannelNumber = channelNumber });
             }
 
             this.RefreshLevelTarget(key);
+        }
+
+        public void UnregisterRawCommandTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawCommandSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        public void UnregisterRawAdjustmentTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawAdjustmentSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        public void UnregisterLevelTarget(String key)
+        {
+            lock (this._gate)
+            {
+                if (!this._levelSnapshots.Remove(key, out var removed))
+                {
+                    return;
+                }
+
+                this.RemoveEmptyCallbacks(key);
+
+                // Stop polling the channel once no other level button uses it.
+                var stillUsed = this._levelSnapshots.Values.Any(s => s.LevelType == removed.LevelType && s.ChannelNumber == removed.ChannelNumber);
+                if (!stillUsed)
+                {
+                    this._levels?.RemoveChannel(removed.LevelType, removed.ChannelNumber);
+                }
+            }
+        }
+
+        private void RemoveEmptyCallbacks(String key)
+        {
+            if (this._callbacks.TryGetValue(key, out var callbacks))
+            {
+                lock (callbacks)
+                {
+                    if (callbacks.Count == 0)
+                    {
+                        this._callbacks.Remove(key);
+                    }
+                }
+            }
         }
 
         public void RegisterBooleanTarget(BooleanBinding binding) =>
@@ -779,6 +866,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{state}:{parameterName ?? "default"}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var cachedImage))
                 {
+                    PerfCounters.CacheHit();
                     return cachedImage.Copy();
                 }
 
@@ -806,13 +894,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var cacheKey = imageSize.ToString();
+                var definition = this._adjustmentDefinitions[key];
+                var cacheKey = $"{imageSize}|{AdjustmentVisualKey(snapshot.Value, definition.ScaleFactor)}|{snapshot.IsMuted}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
+                    PerfCounters.CacheHit();
                     return image;
                 }
 
-                var definition = this._adjustmentDefinitions[key];
                 var backgroundColor = snapshot.IsMuted
                     ? ColorHelper.Inactive
                     : snapshot.Value > 0
@@ -832,7 +921,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     definition.Command,
                     snapshot.Label);
 
-                snapshot.RenderedImages[cacheKey] = image;
+                CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
                 return image;
             }
@@ -849,14 +938,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
+                var cacheKey = snapshot.IsOn ? "on" : "off";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
+                    PerfCounters.CacheHit();
                     return image;
                 }
 
                 image = DrawingHelper.DrawDefaultImage(snapshot.Name, String.Empty, snapshot.IsOn ? snapshot.OnColor : snapshot.OffColor);
-                snapshot.RenderedImages[cacheKey] = image;
+                CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
                 return image;
             }
@@ -873,13 +963,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
+                var rounded =this.RawAdjustmentVisualValue(snapshot.Value, snapshot.Steps);
+                var cacheKey = rounded.ToString(CultureInfo.InvariantCulture);
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
+                    PerfCounters.CacheHit();
                     return image;
                 }
 
-                var rounded = (Single)Math.Round(snapshot.Value, this.GetDecimalPlaces(snapshot.Steps));
                 image = DrawingHelper.DrawVolumeBar(
                     PluginImageSize.Width60,
                     snapshot.BackgroundColor.ToBitmapColor(),
@@ -891,7 +982,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     String.Empty,
                     snapshot.Name);
 
-                snapshot.RenderedImages[cacheKey] = image;
+                CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
                 return image;
             }
@@ -954,13 +1045,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                const String cacheKey = "default";
+                // Level values are stored quantized to whole percent, so at most 101 images exist per level button.
+                var percent = LevelPercent(snapshot.Value);
+                var cacheKey = percent.ToString(CultureInfo.InvariantCulture);
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
+                    PerfCounters.CacheHit();
                     return image;
                 }
 
-                var clamped = Math.Clamp(snapshot.Value, 0, 1);
+                var clamped = percent / 100f;
                 image = DrawingHelper.DrawVolumeBar(
                     PluginImageSize.Width60,
                     snapshot.BackgroundColor.ToBitmapColor(),
@@ -973,7 +1067,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     snapshot.Name,
                     false);
 
-                snapshot.RenderedImages[cacheKey] = image;
+                snapshot.RenderedImages[cacheKey] = image;  // bounded to 101 entries by the quantization
                 snapshot.Image = image;
                 return image;
             }
@@ -1014,19 +1108,27 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return;
                 }
 
-                if (snapshot.Value == value && snapshot.IsMuted == isMuted && snapshot.Label == label)
+                var newLabel = String.IsNullOrEmpty(label) ? snapshot.Label : label;
+                var scaleFactor = this._adjustmentDefinitions.TryGetValue(key, out var definition) ? definition.ScaleFactor : 1;
+                var visualChanged = snapshot.Label != newLabel
+                    || snapshot.IsMuted != isMuted
+                    || AdjustmentVisualKey(snapshot.Value, scaleFactor) != AdjustmentVisualKey(value, scaleFactor);
+
+                // Keep the precise value (adjustments step from it), but only redraw when the picture changes.
+                snapshot.Value = value;
+                snapshot.IsOn = value > 0;
+                if (!visualChanged)
                 {
                     return;
                 }
 
-                snapshot.Value = value;
-                snapshot.IsMuted = isMuted;
-                if (!String.IsNullOrEmpty(label))
+                if (snapshot.Label != newLabel)
                 {
-                    snapshot.Label = label;
+                    snapshot.RenderedImages.Clear();
                 }
 
-                snapshot.RenderedImages.Clear();
+                snapshot.IsMuted = isMuted;
+                snapshot.Label = newLabel;
                 snapshot.Image = null;
             }
 
@@ -1049,8 +1151,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return;
                 }
 
+                // Images are cached per on/off state, so nothing needs to be thrown away.
                 snapshot.IsOn = isOn;
-                snapshot.RenderedImages.Clear();
                 snapshot.Image = null;
             }
 
@@ -1068,13 +1170,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return;
                 }
 
-                if (snapshot.Value == value)
+                var visualChanged = this.RawAdjustmentVisualValue(snapshot.Value, snapshot.Steps) != this.RawAdjustmentVisualValue(value, snapshot.Steps);
+
+                // Keep the precise value (adjustments step from it), but only redraw when the picture changes.
+                snapshot.Value = value;
+                if (!visualChanged)
                 {
                     return;
                 }
 
-                snapshot.Value = value;
-                snapshot.RenderedImages.Clear();
                 snapshot.Image = null;
             }
 
@@ -1199,7 +1303,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetBooleanParameter(definition);
             var value = this.TryGetBooleanState(parameter, out var isOn) && isOn;
-            var label = this.ReadChannelLabel(definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset);
+            var label = this.ReadLabelThrottled(snapshot, definition.IsStrip, definition.IsMultiAction ? definition.MainIndex + definition.Offset : definition.ActionIndex + definition.Offset);
 
             if (snapshot.IsOn == value && snapshot.Label == label)
             {
@@ -1241,20 +1345,30 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             var parameter = this.GetAdjustmentParameter(definition);
             var value = Remote.GetParameter($"{parameter}.{definition.Command}") * definition.ScaleFactor;
-            var label = this.ReadChannelLabel(definition.IsStrip, definition.ChannelIndex + definition.Offset);
+            var label = this.ReadLabelThrottled(snapshot, definition.IsStrip, definition.ChannelIndex + definition.Offset);
             var muted = Remote.GetParameter($"{parameter}.Mute") > 0;
 
-            if (snapshot.Value == value && snapshot.Label == label && snapshot.IsMuted == muted)
+            var visualChanged = existing == null
+                || snapshot.Label != label
+                || snapshot.IsMuted != muted
+                || AdjustmentVisualKey(snapshot.Value, definition.ScaleFactor) != AdjustmentVisualKey(value, definition.ScaleFactor);
+
+            // Keep the precise value (adjustments step from it), but only redraw when the picture changes.
+            snapshot.Parameter = parameter;
+            snapshot.Value = value;
+            snapshot.IsOn = value > 0;
+            if (!visualChanged)
             {
                 return false;
             }
 
-            snapshot.Parameter = parameter;
-            snapshot.Value = value;
+            if (snapshot.Label != label)
+            {
+                snapshot.RenderedImages.Clear();
+            }
+
             snapshot.Label = label;
             snapshot.IsMuted = muted;
-            snapshot.IsOn = value > 0;
-            snapshot.RenderedImages.Clear();
             snapshot.Image = null;
             this._adjustmentSnapshots[key] = snapshot;
 
@@ -1284,8 +1398,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
+            // Images are cached per on/off state, so nothing needs to be thrown away.
             snapshot.IsOn = value;
-            snapshot.RenderedImages.Clear();
             snapshot.Image = null;
 
             if (notify)
@@ -1309,13 +1423,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             var value = Remote.GetParameter(snapshot.Api);
-            if (snapshot.Value == value)
+            var visualChanged = this.RawAdjustmentVisualValue(snapshot.Value, snapshot.Steps) != this.RawAdjustmentVisualValue(value, snapshot.Steps);
+
+            // Keep the precise value (adjustments step from it), but only redraw when the picture changes.
+            snapshot.Value = value;
+            if (!visualChanged)
             {
                 return false;
             }
 
-            snapshot.Value = value;
-            snapshot.RenderedImages.Clear();
             snapshot.Image = null;
 
             if (notify)
@@ -1338,14 +1454,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            var value = Remote.GetLevel(snapshot.LevelType, snapshot.ChannelNumber);
+            // Store levels quantized to whole percent: that's all the bar and the display name can show,
+            // and it stops the constant small level jitter from triggering redraws.
+            var value = LevelPercent(this.ReadLevel(snapshot)) / 100f;
             if (snapshot.Value == value)
             {
                 return false;
             }
 
             snapshot.Value = value;
-            snapshot.RenderedImages.Clear();
             snapshot.Image = null;
 
             if (notify)
@@ -1372,6 +1489,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             foreach (var callback in callbacks)
             {
+                PerfCounters.Notification();
                 callback();
             }
         }
@@ -1479,6 +1597,108 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private static String ToKeyColor(SKColor color) => $"#{color.Red:x2}{color.Green:x2}{color.Blue:x2}";
 
+        private String DescribeTargets()
+        {
+            lock (this._gate)
+            {
+                var targets = this._booleanDefinitions.Count + this._adjustmentDefinitions.Count + this._rawCommandSnapshots.Count + this._rawAdjustmentSnapshots.Count;
+                return $"targets={targets}, levels={this._levelSnapshots.Count}, parameterRefreshes={Interlocked.Exchange(ref this._parameterRefreshCount, 0)}";
+            }
+        }
+
+        // Parameter refresh throttle.
+        // A fader drag in Voicemeeter makes every dirty poll report changes, and each refresh re-reads every
+        // registered target. Refresh at most once per interval (the meters' rate); a change arriving inside
+        // the interval schedules one trailing refresh, because the dirty flag won't report it again.
+        private static readonly TimeSpan ParameterRefreshInterval = LevelInterval;
+        private Int64 _lastParameterRefreshTicks;
+        private Int32 _parameterRefreshPending;
+        private Int64 _parameterRefreshCount;
+
+        private void RequestParameterRefresh()
+        {
+            var elapsed = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref this._lastParameterRefreshTicks));
+            if (elapsed >= ParameterRefreshInterval)
+            {
+                this.RunParameterRefresh();
+                return;
+            }
+
+            if (Interlocked.Exchange(ref this._parameterRefreshPending, 1) == 1)
+            {
+                return;
+            }
+
+            Task.Delay(ParameterRefreshInterval - elapsed).ContinueWith(_ =>
+            {
+                Volatile.Write(ref this._parameterRefreshPending, 0);
+                try
+                {
+                    this.RunParameterRefresh();
+                }
+                catch (Exception ex)
+                {
+                    PluginLog.Warning(ex, "VM parameters: deferred refresh failed");
+                }
+            }, TaskScheduler.Default);
+        }
+
+        private void RunParameterRefresh()
+        {
+            Interlocked.Exchange(ref this._lastParameterRefreshTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Increment(ref this._parameterRefreshCount);
+            this.RefreshFromParameters();
+        }
+
+        // Labels almost never change, so re-read them at most once per interval per target.
+        private static readonly TimeSpan LabelRefreshInterval = TimeSpan.FromSeconds(1);
+
+        private String ReadLabelThrottled(ChannelSnapshot snapshot, Boolean isStrip, Int32 channelIndex)
+        {
+            var now = DateTime.UtcNow;
+            if (snapshot.Label != null && now - snapshot.LabelReadUtc < LabelRefreshInterval)
+            {
+                return snapshot.Label;
+            }
+
+            snapshot.LabelReadUtc = now;
+            return this.ReadChannelLabel(isStrip, channelIndex);
+        }
+
+        // Rendered images are cached per visual state. Cap each target's cache so a wide adjustment range
+        // can't grow it without bound; when full it simply starts over.
+        private const Int32 MaxCachedImagesPerTarget = 64;
+
+        private static void CacheImage(Dictionary<String, BitmapImage> cache, String key, BitmapImage image)
+        {
+            if (cache.Count >= MaxCachedImagesPerTarget)
+            {
+                cache.Clear();
+            }
+
+            cache[key] = image;
+        }
+
+        // What an adjustment button shows: the value text (2 decimals of the unscaled value) and the
+        // "above zero" colour. Changes smaller than this are invisible and must not trigger a redraw.
+        private static String AdjustmentVisualKey(Single value, Int32 scaleFactor) =>
+            $"{Math.Round(value / (scaleFactor == 0 ? 1 : scaleFactor), 2).ToString(CultureInfo.InvariantCulture)}|{value > 0}";
+
+        // What a raw adjustment button shows: the value rounded to the precision of its step size.
+        private Single RawAdjustmentVisualValue(Single value, Single steps) =>
+            (Single)Math.Round(Math.Round(value, Math.Min(this.GetDecimalPlaces(steps), 15)), 2);
+
+        private static Int32 LevelPercent(Single value) => (Int32)Math.Round(Math.Clamp(value, 0f, 1f) * 100);
+
+        // Prefer the value the level timer read this tick; only fall back to a native read before its first tick.
+        private Single ReadLevel(LevelSnapshot snapshot)
+        {
+            var levels = this._levels;
+            return levels != null && levels.TryGetLatest(snapshot.LevelType, snapshot.ChannelNumber, out var value)
+                ? value
+                : Remote.GetLevel(snapshot.LevelType, snapshot.ChannelNumber);
+        }
+
         private Int32 GetDecimalPlaces(Single value)
         {
             var str = value.ToString(CultureInfo.InvariantCulture);
@@ -1495,6 +1715,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             this._disposed = true;
             this.Stop();
+            PerfCounters.Stop();
         }
     }
 }
