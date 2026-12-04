@@ -3,57 +3,177 @@
     using System.Runtime.InteropServices;
     using System.Text;
 
+    /// <summary>
+    /// Entry point for every call into the native Voicemeeter Remote API.
+    /// The Remote API is not thread-safe and must not be used after <c>VBVMR_Logout</c>, so every
+    /// call is serialized through <see cref="Sync"/> and calls that need a session are refused
+    /// (returning -2, "no server") while no session is held. An access violation inside the native
+    /// DLL cannot be caught in .NET and would terminate the whole plugin service.
+    /// </summary>
     internal static class RemoteWrapper
     {
-        internal static Int32 LoginVoicemeeter() =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.LoginVoicemeeter()
-                : RemoteWrapper32.LoginVoicemeeter();
+        // Buffer size the Remote API requires for VBVMR_GetParameterStringW (512 wide chars).
+        internal const Int32 StringParameterLength = 512;
 
-        internal static Int32 Logout() =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.Logout()
-                : RemoteWrapper32.Logout();
+        // Return code the Remote API uses for "no server".
+        private const Int32 NoServer = -2;
 
-        internal static Int32 InternalRunVoicemeeter(Int32 voicemeterType) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.InternalRunVoicemeeter(voicemeterType)
-                : RemoteWrapper32.InternalRunVoicemeeter(voicemeterType);
+        private static readonly Object Sync = new();
+        private static Boolean _loggedIn;
 
-        internal static Int32 GetParameter(String szParamName, ref Single value) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.GetParameter(szParamName, ref value)
-                : RemoteWrapper32.GetParameter(szParamName, ref value);
+        internal static Int32 LoginVoicemeeter()
+        {
+            lock (Sync)
+            {
+                var result = Environment.Is64BitProcess
+                    ? RemoteWrapper64.LoginVoicemeeter()
+                    : RemoteWrapper32.LoginVoicemeeter();
 
-        internal static Int32 SetParameter(String szParamName, Single value) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.SetParameter(szParamName, value)
-                : RemoteWrapper32.SetParameter(szParamName, value);
+                // Ok (0), VoicemeeterNotRunning (1) and AlreadyLoggedIn (-2) all leave the DLL holding a session.
+                if (result is (Int32)LoginResponse.Ok or (Int32)LoginResponse.VoicemeeterNotRunning or (Int32)LoginResponse.AlreadyLoggedIn)
+                {
+                    _loggedIn = true;
+                }
 
-        internal static Int32 InternalGetParameterW(String szParamName, StringBuilder value) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.InternalGetParameterW(szParamName, value)
-                : RemoteWrapper32.InternalGetParameterW(szParamName, value);
+                return result;
+            }
+        }
 
-        internal static Int32 InternalSetParameterW(String szParamName, String value) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.InternalSetParameterW(szParamName, value)
-                : RemoteWrapper32.InternalSetParameterW(szParamName, value);
+        internal static Int32 Logout()
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return 0;
+                }
 
-        internal static Int32 IsParametersDirty() =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.IsParametersDirty()
-                : RemoteWrapper32.IsParametersDirty();
+                _loggedIn = false;
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.Logout()
+                    : RemoteWrapper32.Logout();
+            }
+        }
 
-        internal static Int32 GetLevel(Int32 nType, Int32 nuChannel, ref Single value) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.GetLevel(nType, nuChannel, ref value)
-                : RemoteWrapper32.GetLevel(nType, nuChannel, ref value);
+        internal static Int32 InternalRunVoicemeeter(Int32 voicemeterType)
+        {
+            lock (Sync)
+            {
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.InternalRunVoicemeeter(voicemeterType)
+                    : RemoteWrapper32.InternalRunVoicemeeter(voicemeterType);
+            }
+        }
 
-        public static Int32 SetParameters(String szParameters) =>
-            Environment.Is64BitProcess
-                ? RemoteWrapper64.SetParameters(szParameters)
-                : RemoteWrapper32.SetParameters(szParameters);
+        internal static Int32 GetParameter(String szParamName, ref Single value)
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.GetParameter(szParamName, ref value)
+                    : RemoteWrapper32.GetParameter(szParamName, ref value);
+            }
+        }
+
+        internal static Int32 SetParameter(String szParamName, Single value)
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.SetParameter(szParamName, value)
+                    : RemoteWrapper32.SetParameter(szParamName, value);
+            }
+        }
+
+        internal static Int32 InternalGetParameterW(String szParamName, StringBuilder value)
+        {
+            if (value.Capacity < StringParameterLength)
+            {
+                throw new ArgumentException($"Buffer must hold at least {StringParameterLength} characters.", nameof(value));
+            }
+
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.InternalGetParameterW(szParamName, value)
+                    : RemoteWrapper32.InternalGetParameterW(szParamName, value);
+            }
+        }
+
+        internal static Int32 InternalSetParameterW(String szParamName, String value)
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.InternalSetParameterW(szParamName, value)
+                    : RemoteWrapper32.InternalSetParameterW(szParamName, value);
+            }
+        }
+
+        internal static Int32 IsParametersDirty()
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.IsParametersDirty()
+                    : RemoteWrapper32.IsParametersDirty();
+            }
+        }
+
+        internal static Int32 GetLevel(Int32 nType, Int32 nuChannel, ref Single value)
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.GetLevel(nType, nuChannel, ref value)
+                    : RemoteWrapper32.GetLevel(nType, nuChannel, ref value);
+            }
+        }
+
+        public static Int32 SetParameters(String szParameters)
+        {
+            lock (Sync)
+            {
+                if (!_loggedIn)
+                {
+                    return NoServer;
+                }
+
+                return Environment.Is64BitProcess
+                    ? RemoteWrapper64.SetParameters(szParameters)
+                    : RemoteWrapper32.SetParameters(szParameters);
+            }
+        }
     }
 
 
