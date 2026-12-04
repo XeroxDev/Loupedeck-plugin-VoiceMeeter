@@ -35,8 +35,10 @@ using SkiaSharp;
 public class RawAdjustment : ActionEditorAdjustment
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.RawAdjustmentBinding _binding;
+
+    // One action instance serves every Raw Adjustment on the device: track each target it registered.
+    private TargetRegistry<Object> _targets;
+    private RedrawCoalescer _redraw;
 
     public RawAdjustment() : base(false)
     {
@@ -70,13 +72,22 @@ public class RawAdjustment : ActionEditorAdjustment
         this.VmService = VoiceMeeterService.Instance;
     }
 
+    protected override Boolean OnLoad()
+    {
+        this._redraw = new RedrawCoalescer(() => this.AdjustmentValueChanged());
+        this._targets = new TargetRegistry<Object>(
+            key => this.VmService.StateManager.UnregisterRawAdjustmentTarget(key),
+            () => this._redraw?.Request());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
-        {
-            this._subscription.Dispose();
-            this._subscription = null;
-        }
+        this._targets?.Dispose();
+        this._targets = null;
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -135,16 +146,21 @@ public class RawAdjustment : ActionEditorAdjustment
 
     private void EnsureRegistered(VoiceMeeterStateManager.RawAdjustmentBinding binding)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        var targets = this._targets;
+        if (targets == null)
+        {
+            // Not loaded yet: register so the image can be drawn, without tracking.
+            this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
+            return;
+        }
+
+        if (!targets.Touch(binding.StateKey))
         {
             return;
         }
 
-        this._binding = binding;
         this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
-
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged());
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request()));
     }
 
     private static Tuple<String, String, Single, Int32, Int32, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)

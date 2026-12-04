@@ -154,7 +154,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 
             var normalizedValue = (Single)newVal / this.ScaleFactor;
             Remote.SetParameter(binding.Api, normalizedValue);
-            this.VmService.StateManager.UpdateAdjustmentTargetState(binding, normalizedValue, snapshot.IsMuted, snapshot.Label);
+            // The snapshot holds the scaled value (see RefreshAdjustmentTarget), so store newVal, not the normalized one.
+            this.VmService.StateManager.UpdateAdjustmentTargetState(binding, newVal, snapshot.IsMuted, snapshot.Label);
             this.AdjustmentValueChanged(actionParameter);
         }
 

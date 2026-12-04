@@ -20,6 +20,7 @@
         };
 
         private readonly List<Channel> _channels;
+        private readonly Dictionary<(LevelType Type, Int32 Channel), Single> _latest = new();
         private readonly List<IObserver<Single[]>> _observers = [];
         private readonly IObservable<Int32> _timer;
         private IDisposable _timerSubscription;
@@ -35,13 +36,35 @@
         
         public void AddChannel(Channel channel)
         {
-            // first check if there's already a channel with the same LevelType and ChannelNumber
-            if (this._channels.Any(c => c.LevelType == channel.LevelType && c.ChannelNumber == channel.ChannelNumber))
+            // Called from the registering thread while the timer thread reads the list.
+            lock (this._channels)
             {
-                return;
+                // first check if there's already a channel with the same LevelType and ChannelNumber
+                if (this._channels.Any(c => c.LevelType == channel.LevelType && c.ChannelNumber == channel.ChannelNumber))
+                {
+                    return;
+                }
+
+                this._channels.Add(channel);
             }
-            
-            this._channels.Add(channel);
+        }
+
+        public void RemoveChannel(LevelType levelType, Int32 channelNumber)
+        {
+            lock (this._channels)
+            {
+                this._channels.RemoveAll(c => c.LevelType == levelType && c.ChannelNumber == channelNumber);
+                this._latest.Remove((levelType, channelNumber));
+            }
+        }
+
+        /// <summary>Latest value the timer read for a channel; false until the channel's first tick.</summary>
+        public Boolean TryGetLatest(LevelType levelType, Int32 channelNumber, out Single value)
+        {
+            lock (this._channels)
+            {
+                return this._latest.TryGetValue((levelType, channelNumber), out value);
+            }
         }
 
         private void Watch() =>
@@ -52,12 +75,28 @@
                     return;
                 }
 
-                if (this._channels.Count == 0)
+                Channel[] channels;
+                lock (this._channels)
+                {
+                    channels = this._channels.ToArray();
+                }
+
+                if (channels.Length == 0)
                 {
                     return;
                 }
-                var values = new List<Single>(this._channels.Count);
-                values.AddRange(this._channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
+
+                var values = new List<Single>(channels.Length);
+                values.AddRange(channels.Select(channel => Remote.GetLevel(channel.LevelType, channel.ChannelNumber)));
+
+                // Publish this tick's readings so subscribers don't have to read every channel again.
+                lock (this._channels)
+                {
+                    for (var i = 0; i < channels.Length; i++)
+                    {
+                        this._latest[(channels[i].LevelType, channels[i].ChannelNumber)] = values[i];
+                    }
+                }
                 
                 // Only notify when the actual level set changed.
                 if (this._oldValues != null && this._oldValues.SequenceEqual(values))

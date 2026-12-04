@@ -3,6 +3,8 @@
     using System.Runtime.InteropServices;
     using System.Text;
 
+    using Helpers;
+
     /// <summary>
     /// Entry point for every call into the native Voicemeeter Remote API.
     /// The Remote API is not thread-safe and must not be used after <c>VBVMR_Logout</c>, so every
@@ -25,6 +27,7 @@
         {
             lock (Sync)
             {
+                PerfCounters.NativeCall();
                 var result = Environment.Is64BitProcess
                     ? RemoteWrapper64.LoginVoicemeeter()
                     : RemoteWrapper32.LoginVoicemeeter();
@@ -49,6 +52,7 @@
                 }
 
                 _loggedIn = false;
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.Logout()
                     : RemoteWrapper32.Logout();
@@ -59,6 +63,7 @@
         {
             lock (Sync)
             {
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.InternalRunVoicemeeter(voicemeterType)
                     : RemoteWrapper32.InternalRunVoicemeeter(voicemeterType);
@@ -74,6 +79,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.GetParameter(szParamName, ref value)
                     : RemoteWrapper32.GetParameter(szParamName, ref value);
@@ -89,6 +95,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.SetParameter(szParamName, value)
                     : RemoteWrapper32.SetParameter(szParamName, value);
@@ -109,6 +116,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.InternalGetParameterW(szParamName, value)
                     : RemoteWrapper32.InternalGetParameterW(szParamName, value);
@@ -124,6 +132,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.InternalSetParameterW(szParamName, value)
                     : RemoteWrapper32.InternalSetParameterW(szParamName, value);
@@ -139,6 +148,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.IsParametersDirty()
                     : RemoteWrapper32.IsParametersDirty();
@@ -154,6 +164,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.GetLevel(nType, nuChannel, ref value)
                     : RemoteWrapper32.GetLevel(nType, nuChannel, ref value);
@@ -169,6 +180,7 @@
                     return NoServer;
                 }
 
+                PerfCounters.NativeCall();
                 return Environment.Is64BitProcess
                     ? RemoteWrapper64.SetParameters(szParameters)
                     : RemoteWrapper32.SetParameters(szParameters);

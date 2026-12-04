@@ -37,6 +37,7 @@
 
         public static BitmapImage DrawDefaultImage(String innerText, String outerText, SKColor brushColor, Int32 width = 80, Int32 height = 80)
         {
+            PerfCounters.Render();
             SKTypeface font = SKTypeface.FromFamilyName("Arial", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
             var info = new SKImageInfo(width, height);
             using var surface = SKSurface.Create(info);
@@ -67,6 +68,7 @@
 
         public static BitmapImage DrawVolumeBar(PluginImageSize imageSize, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
         {
+            PerfCounters.Render();
             var dim = imageSize.GetDimension();
             var percentage = (currentValue - minValue) / (maxValue - minValue);
             var height = (Int32)(dim * 0.9);
