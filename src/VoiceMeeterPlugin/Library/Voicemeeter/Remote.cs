@@ -298,6 +298,9 @@
                 }
 
                 PluginLog.Warning($"VM login attempt: failed with response={response}");
+
+                // "Not running" still holds a client slot in Voicemeeter (one of 8): give it back.
+                RemoteWrapper.Logout();
                 return false;
             }
         }

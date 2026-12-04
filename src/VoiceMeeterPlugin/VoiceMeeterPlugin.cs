@@ -23,6 +23,22 @@ namespace Loupedeck.VoiceMeeterPlugin
 
             // Initialize the plugin resources.
             PluginResources.Init(this.Assembly);
+
+            // The Logi service doesn't always call Unload when it exits (updates, shutdown). Voicemeeter only
+            // has 8 Remote API slots and never reclaims one from a client that didn't log out.
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        }
+
+        private static void OnProcessExit(Object sender, EventArgs e)
+        {
+            try
+            {
+                RemoteWrapper.Logout();
+            }
+            catch
+            {
+                // ignored: the process is going away anyway
+            }
         }
 
         // This method is called when the plugin is loaded.
@@ -33,6 +49,7 @@ namespace Loupedeck.VoiceMeeterPlugin
         // This method is called when the plugin is unloaded.
         public override void Unload()
         {
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
             try
             {
                 VoiceMeeterService.Instance.StopService();
