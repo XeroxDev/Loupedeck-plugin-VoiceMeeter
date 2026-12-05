@@ -40,6 +40,34 @@ You can also join my discord [here](https://x.xeroxdev.de/s/discord)
 3. Add Actions to Loupedeck
 4. Have fun controlling your voicemeeter
 
+## Raw Command
+
+The **API** field takes either a single parameter or a small Voicemeeter script:
+
+- `Strip[0].Mute` toggles that parameter between 0 and 1.
+- `Strip[0].A1 = 1; Strip[0].A2 = 0` runs the script. Separate commands with `;`, `,` or line breaks. Commas inside
+  quoted text (`Strip[0].Label = "Mic, Desk"`) don't split.
+- `%toggle%` sets a parameter to the opposite of its current value, e.g. `Strip[0].Mute = %toggle%; Strip[0].Solo = 0`.
+
+A script button is **on** while Voicemeeter matches the script:
+
+- Every assignment whose parameter can be read back must currently hold the assigned value.
+- `%toggle%` counts as "is 1".
+- Assignments that can't be read back (e.g. `Command.Preset[0].Recall = 1`) or that assign text are ignored.
+- If nothing is left to check, the button has no state and works as a plain trigger.
+
+## Known limitations
+
+- **Smaller images on named actions.** Actions you create from a template with a **Display Name** (Raw Command,
+  Levels, ...) get a layout from Loupedeck with the image above the name, so the image is drawn smaller than on the
+  built-in actions. The plugin can't change that layout. Leaving the name empty makes the image fill the button, but
+  then the action has no name in the list.
+- **Custom icons stop live updates.** Saving an action in Loupedeck's icon editor replaces the live image (state,
+  meter, ...) with a static picture.
+- **Voicemeeter client slots.** Voicemeeter accepts a limited number of remote clients (the "R" indicators). Apps
+  that crash or get killed keep their slot until Voicemeeter restarts. If Voicemeeter drops the plugin's session,
+  the plugin notices and logs in again on its own.
+
 # 6. How to contribute?
 
 Just fork the repository and create PR's.
