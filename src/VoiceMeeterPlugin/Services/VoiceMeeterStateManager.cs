@@ -308,6 +308,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 this._levels = new Levels((Int32)LevelInterval.TotalMilliseconds);
                 this._levelsSubscription = this._levels.Subscribe(_ => this.RefreshFromLevels());
                 PluginLog.Verbose("VM connect: level polling subscribed");
+
+                this._healthTimer?.Dispose();
+                this._frozenLevels.Reset();
+                this.MarkSessionActivity();
+                this._healthTimer = new Timer(_ => this.CheckSessionHealth(), null, HealthCheckInterval, HealthCheckInterval);
             }
 
             // Hand the new level timer every channel registered so far (including before a reconnect).
@@ -430,7 +435,106 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             this._consecutiveDirtyFailures = 0;
+            if (response > 0)
+            {
+                this.MarkSessionActivity();
+            }
+
             this.RequestParameterRefresh();
+        }
+
+        // Session health: Voicemeeter can drop this client without any call failing (see FrozenLevelsDetector).
+        // Sample every input and output level once a second, independent of which level buttons exist; channels
+        // the running edition doesn't have just fail and read as 0.
+        private static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(1);
+        private const Int32 HealthInputChannels = 34;  // Potato: 5 hardware strips x 2 + 3 virtual strips x 8
+        private const Int32 HealthOutputChannels = 64; // Potato: 8 buses x 8
+        private static readonly TimeSpan InactivityRelogin = TimeSpan.FromSeconds(60);
+        private readonly FrozenLevelsDetector _frozenLevels = new(3);
+        private Timer _healthTimer;
+        private Int32 _healthCheckRunning;
+        private Int64 _lastActivityTicks;
+
+        // Any sign of life from Voicemeeter: levels moved or the dirty flag fired.
+        private void MarkSessionActivity() => Interlocked.Exchange(ref this._lastActivityTicks, DateTime.UtcNow.Ticks);
+
+        // Swap the login under a running session: no disconnect, so buttons don't flash the offline image.
+        private void ReloginQuietly()
+        {
+            Int32 result;
+            lock (this._connectionGate)
+            {
+                if (!this._connected)
+                {
+                    return;
+                }
+
+                PluginLog.Verbose("VM health: logging in again");
+                result = RemoteWrapper.Relogin();
+                this._connectedAtUtc = DateTime.UtcNow; // the dirty poll gets its startup grace again
+                this._frozenLevels.Reset();
+                this.MarkSessionActivity();
+            }
+
+            if (result != (Int32)LoginResponse.Ok && result != (Int32)LoginResponse.AlreadyLoggedIn)
+            {
+                PluginLog.Warning($"VM health: login again failed with {(LoginResponse)result}, reconnecting");
+                this.DisconnectSession();
+                return;
+            }
+
+            // Changes made while the session was dropped never raised the dirty flag.
+            this.RunParameterRefresh();
+        }
+
+        private void CheckSessionHealth()
+        {
+            if (!this._connected || Interlocked.Exchange(ref this._healthCheckRunning, 1) == 1)
+            {
+                return;
+            }
+
+            try
+            {
+                var levels = new Single[HealthInputChannels + HealthOutputChannels];
+                for (var i = 0; i < levels.Length; i++)
+                {
+                    var (type, channel) = i < HealthInputChannels
+                        ? (LevelType.PreFaderInput, i)
+                        : (LevelType.Output, i - HealthInputChannels);
+                    var value = 0f;
+                    levels[i] = RemoteWrapper.GetLevel((Int32)type, channel, ref value) == 0 ? value : 0f;
+                }
+
+                switch (this._frozenLevels.Sample(levels))
+                {
+                    case FrozenLevelsDetector.Result.Frozen:
+                        PluginLog.Warning("VM health: levels frozen, Voicemeeter dropped the session");
+                        this.ReloginQuietly();
+                        return;
+
+                    case FrozenLevelsDetector.Result.Changed:
+                        this.MarkSessionActivity();
+                        return;
+                }
+
+                // Nothing moved and nothing changed for a while: either everything is silent, or the session
+                // was dropped while it was. Can't tell which, so log in again; a live session doesn't notice.
+                var idle = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref this._lastActivityTicks));
+                if (idle >= InactivityRelogin)
+                {
+                    PluginLog.Verbose($"VM health: no activity for {idle.TotalSeconds:0}s");
+                    this.ReloginQuietly();
+                }
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warning(ex, "VM health: check failed");
+            }
+            finally
+            {
+                Volatile.Write(ref this._healthCheckRunning, 0);
+            }
         }
 
         // voicemeeter.exe, voicemeeterpro.exe, voicemeeter8.exe / voicemeeter8x64.exe (and their x64 variants).
@@ -494,6 +598,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 this._levels?.Dispose();
                 this._levels = null;
+
+                this._healthTimer?.Dispose();
+                this._healthTimer = null;
 
                 this._remoteSession?.Dispose();
                 this._remoteSession = null;
