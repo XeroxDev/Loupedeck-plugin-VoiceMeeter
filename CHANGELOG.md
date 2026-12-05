@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [4.3.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.2.0...v4.3.0) (2026-12-05)
+
+
+### Features
+
+* display offline image ([d168ade](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/d168ade740932e05419139113e406393b8259284))
+* **raw-command:** show script buttons as on while Voicemeeter matches the script ([82416dc](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/82416dce5b395cb1d2fcf42d7193dcf60062c03e))
+
+
+### Bug Fixes
+
+* **actions:** make built-in action setup thread-safe during startup ([cc3e162](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/cc3e162a1187e639c6a8a0c17113705eadfdc3d1))
+* **adjustment:** stop dial from jumping when scale factor isn't 1 ([1610045](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/1610045ca36a8cf100006d1117faed8270368ca2))
+* **api:** logout at graceful fails ([cfcd914](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/cfcd914554fbb202e10e5962ebae811e40864920))
+* **api:** native access violation crash ([9da63ba](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/9da63ba11bc77bb733410c4645ed6baa67737204))
+* image drawing ([d168ade](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/d168ade740932e05419139113e406393b8259284))
+* **images:** hand out copies of cached button images ([11adc36](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/11adc367ceb5a61faecc94a304145c3ac3954236))
+* keep commas inside quoted script values ([78d8b38](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/78d8b3875647d90b6a94e9d5f0e12419fe00c9ed))
+* log in again when Voicemeeter silently drops the session ([01c01f3](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/01c01f38cc11f354dd97efdcc2e7509ceda58504))
+* **raw-command:** take script button state from the script, not a racy read-back ([e91a401](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/e91a40105543641451e15b5d130eeec8f9fa9825))
+* startup race condition ([948f1c9](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/948f1c9ef035b7363c8e03079d5c225ddf1ab9c7))
+
+
+### Performance Improvements
+
+* **actions:** register built-in targets on first use instead of all 210 at load ([7abbedf](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/7abbedf3e6ed1e94f8324ec674ab0ca6a90e4ec4))
+* **state:** tame redraw storms and restore resource management ([1610045](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/1610045ca36a8cf100006d1117faed8270368ca2))
+
 ## [4.2.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.1.0...v4.2.0) (2026-07-05)
 
 
