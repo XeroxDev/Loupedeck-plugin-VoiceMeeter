@@ -1,5 +1,7 @@
 namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 {
+    using System.Collections.Concurrent;
+
     using Helpers;
 
     using Library.Voicemeeter;
@@ -10,7 +12,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
     {
         private readonly List<String> _actionParameters = [];
         private readonly List<IDisposable> _subscriptions = [];
-        private readonly Dictionary<String, VoiceMeeterStateManager.AdjustmentBinding> _bindings = new(StringComparer.Ordinal);
+        // Written by CreateCommands on a background thread while the SDK already reads it (images, presses).
+        private readonly ConcurrentDictionary<String, VoiceMeeterStateManager.AdjustmentBinding> _bindings = new(StringComparer.Ordinal);
         private VoiceMeeterService VmService { get; }
         private Int32 Offset { get; set; }
         private Boolean IsStrip { get; }
@@ -52,8 +55,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             {
                 var parameterKey = GetActionParameterName(hi, cmd);
                 var binding = this.VmService.StateManager.CreateAdjustmentBinding(this.IsStrip, cmd, this.Offset, hi, this.DisplayName, this.MinValue, this.MaxValue, this.ScaleFactor);
-                this._actionParameters.Add(parameterKey);
                 this._bindings[parameterKey] = binding;
+                lock (this._subscriptionGate)
+                {
+                    this._actionParameters.Add(parameterKey);
+                }
 
                 var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
 
@@ -69,7 +75,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         }
 
         // CreateCommands waits for Voicemeeter, so after boot it adds parameters long after OnLoad ran.
-        // Whichever of the two comes second subscribes them.
+        // Whichever of the two comes second subscribes them. The gate only guards the bookkeeping: Subscribe
+        // runs the callback right away, which calls into the SDK, so it must not run under the gate.
         private readonly Object _subscriptionGate = new();
         private Boolean _loaded;
         private readonly HashSet<String> _subscribed = new(StringComparer.Ordinal);
@@ -78,24 +85,29 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         {
             lock (this._subscriptionGate)
             {
-                if (this._loaded)
+                if (!this._loaded || !this._subscribed.Add(actionParameter))
                 {
-                    this.SubscribeParameter(actionParameter);
+                    return;
                 }
             }
-        }
 
-        private void SubscribeParameter(String actionParameter)
-        {
-            if (!this._subscribed.Add(actionParameter))
+            if (!this._bindings.TryGetValue(actionParameter, out var binding))
             {
                 return;
             }
 
-            var binding = this._bindings[actionParameter];
-            this._subscriptions.Add(
-                this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged(actionParameter))
-            );
+            var subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged(actionParameter));
+            lock (this._subscriptionGate)
+            {
+                if (this._loaded && this._subscribed.Contains(actionParameter))
+                {
+                    this._subscriptions.Add(subscription);
+                    return;
+                }
+            }
+
+            // Unloaded meanwhile.
+            subscription?.Dispose();
         }
 
         protected override Boolean OnLoad()
@@ -105,13 +117,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return base.OnLoad();
             }
 
+            String[] existing;
             lock (this._subscriptionGate)
             {
                 this._loaded = true;
-                foreach (var actionParameter in this._actionParameters.ToArray())
-                {
-                    this.SubscribeParameter(actionParameter);
-                }
+                existing = this._actionParameters.ToArray();
+            }
+
+            foreach (var actionParameter in existing)
+            {
+                this.SubscribeIfLoaded(actionParameter);
             }
 
             return base.OnLoad();
@@ -124,16 +139,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return base.OnUnload();
             }
 
+            IDisposable[] subscriptions;
             lock (this._subscriptionGate)
             {
                 this._loaded = false;
-                foreach (var subscription in this._subscriptions)
-                {
-                    subscription?.Dispose();
-                }
-
+                subscriptions = this._subscriptions.ToArray();
                 this._subscriptions.Clear();
                 this._subscribed.Clear();
+            }
+
+            foreach (var subscription in subscriptions)
+            {
+                subscription?.Dispose();
             }
 
             return base.OnUnload();
