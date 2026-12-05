@@ -141,7 +141,10 @@ public class RawCommand : MultistateActionEditorCommand
                 var script = BuildScript(binding.Api);
                 Remote.SetParameters(script);
 
-                if (TryReadBooleanState(binding.Target, out var stateTarget))
+                // Voicemeeter applies scripts asynchronously: reading the state target back right away often
+                // still returns the old value, and the button flashed back until the next refresh. Take the
+                // value the script assigns to it instead; if it doesn't assign one, the next refresh decides.
+                if (TryGetAssignedState(script, binding.Target, out var stateTarget))
                 {
                     this.VmService.StateManager.UpdateRawCommandState(binding, stateTarget);
                     this.SetCurrentState(actionParameters, stateTarget ? 1 : 0);
@@ -252,6 +255,35 @@ public class RawCommand : MultistateActionEditorCommand
         }
 
         return trimmedCommand.Replace("%toggle%", currentValue ? "0" : "1");
+    }
+
+    // The last assignment to target in a built script (toggles already expanded), read the same way as
+    // TryReadBooleanState reads Voicemeeter: exactly 1 is on.
+    private static Boolean TryGetAssignedState(String script, String target, out Boolean value)
+    {
+        value = false;
+        if (String.IsNullOrWhiteSpace(script) || String.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        var found = false;
+        foreach (var command in script.Split(';'))
+        {
+            var assignmentIndex = command.IndexOf('=');
+            if (assignmentIndex < 0 || !String.Equals(GetCommandTarget(command), target.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (Single.TryParse(command[(assignmentIndex + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var assigned))
+            {
+                value = (Int32)assigned == 1;
+                found = true;
+            }
+        }
+
+        return found;
     }
 
     private static Boolean TryReadBooleanState(String api, out Boolean value)
