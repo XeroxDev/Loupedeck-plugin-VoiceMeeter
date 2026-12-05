@@ -228,9 +228,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return null;
             }
 
-            if (!this._bindings.TryGetValue(actionParameter, out var binding))
+            if (actionParameter == null || !this._bindings.TryGetValue(actionParameter, out var binding))
             {
-                return null;
+                // Parameters only exist once Voicemeeter connected for the first time.
+                return DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
             }
 
             return this.VmService.StateManager.GetBooleanImage(binding, state);

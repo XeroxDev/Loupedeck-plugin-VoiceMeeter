@@ -1,4 +1,4 @@
-﻿namespace Loupedeck.VoiceMeeterPlugin.Helpers
+namespace Loupedeck.VoiceMeeterPlugin.Helpers
 {
     using System.Globalization;
 
@@ -37,7 +37,6 @@
 
         public static BitmapImage DrawDefaultImage(String innerText, String outerText, SKColor brushColor, Int32 width = 80, Int32 height = 80)
         {
-            PerfCounters.Render();
             SKTypeface font = SKTypeface.FromFamilyName("Arial", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
             var info = new SKImageInfo(width, height);
             using var surface = SKSurface.Create(info);
@@ -66,10 +65,66 @@
             return LoadBitmapImage(BitmapImage.FromArray(data.ToArray()), outerText);
         }
 
-        public static BitmapImage DrawVolumeBar(PluginImageSize imageSize, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
+        private static readonly Dictionary<Int32, Byte[]> OfflineImages = new();
+
+        /// <summary>
+        /// Placeholder for any button while Voicemeeter isn't connected (not running, still starting, or after boot
+        /// before the plugin could log in). The PNG is cached per size; every call returns a new image because
+        /// the SDK doesn't cope with one BitmapImage instance being handed out for several buttons (it shows black).
+        /// </summary>
+        public static BitmapImage DrawOfflineImage(Int32 dim = 80)
         {
-            PerfCounters.Render();
-            var dim = imageSize.GetDimension();
+            lock (OfflineImages)
+            {
+                if (OfflineImages.TryGetValue(dim, out var cached))
+                {
+                    return BitmapImage.FromArray(cached);
+                }
+
+                var info = new SKImageInfo(dim, dim);
+                using var surface = SKSurface.Create(info);
+                var canvas = surface.Canvas;
+                canvas.Clear(SKColors.Black);
+
+                using var paint = new SKPaint();
+                paint.IsAntialias = true;
+                paint.Color = new SKColor(120, 120, 120);
+                paint.Typeface = SKTypeface.FromFamilyName("Arial", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+
+                // Same rounded pill as the regular buttons, dashed to read as "not live".
+                var inset = dim / 16f;
+                var rect = new SKRect(inset, dim * 0.25f, dim - inset, dim * 0.75f);
+                paint.Style = SKPaintStyle.Stroke;
+                paint.StrokeWidth = Math.Max(1.5f, dim / 40f);
+                using (var dash = SKPathEffect.CreateDash([dim / 16f, dim / 24f], 0))
+                {
+                    paint.PathEffect = dash;
+                    canvas.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, paint);
+                    paint.PathEffect = null;
+                }
+
+                paint.Style = SKPaintStyle.Fill;
+                paint.TextAlign = SKTextAlign.Center;
+                paint.TextSize = dim * 0.22f;
+                canvas.DrawText("VM", rect.MidX, rect.MidY - (paint.FontMetrics.Ascent + paint.FontMetrics.Descent) / 2, paint);
+
+                paint.TextSize = dim * 0.13f;
+                canvas.DrawText("offline", dim / 2f, dim - dim * 0.08f, paint);
+
+                using var snapshot = surface.Snapshot();
+                using var data = snapshot.Encode(SKEncodedImageFormat.Png, 100);
+                var bytes = data.ToArray();
+
+                OfflineImages[dim] = bytes;
+                return BitmapImage.FromArray(bytes);
+            }
+        }
+
+        public static BitmapImage DrawVolumeBar(PluginImageSize imageSize, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
+            => DrawVolumeBar(imageSize.GetDimension(), backgroundColor, foregroundColor, currentValue, minValue, maxValue, scaleFactor, cmd, name, drawValue);
+
+        public static BitmapImage DrawVolumeBar(Int32 dim, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
+        {
             var percentage = (currentValue - minValue) / (maxValue - minValue);
             var height = (Int32)(dim * 0.9);
             var width = (Int32)(dim * 0.6);
@@ -145,7 +200,7 @@
 
 
 
-        private static Int32 GetDimension(this PluginImageSize size) =>
+        internal static Int32 GetDimension(this PluginImageSize size) =>
             size switch
             {
                 PluginImageSize.Width60 => 50,

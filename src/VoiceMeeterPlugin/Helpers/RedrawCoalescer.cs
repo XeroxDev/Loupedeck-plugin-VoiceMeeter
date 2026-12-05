@@ -24,7 +24,6 @@ internal sealed class RedrawCoalescer : IDisposable
             {
                 try
                 {
-                    PerfCounters.Redraw();
                     redraw();
                 }
                 catch (Exception ex)
@@ -40,7 +39,6 @@ internal sealed class RedrawCoalescer : IDisposable
         {
             if (!this._disposed)
             {
-                PerfCounters.RedrawRequest();
                 this._requests.OnNext(true);
             }
         }
