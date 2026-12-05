@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [5.0.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.3.0...v5.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* target .NET 10
+
+### Build System
+
+* target .NET 10 ([25e7964](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/25e79647f4d3579bd77f66dabbfcc82c1447c85b))
+
 ## [4.3.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.2.0...v4.3.0) (2026-12-05)
 
 
