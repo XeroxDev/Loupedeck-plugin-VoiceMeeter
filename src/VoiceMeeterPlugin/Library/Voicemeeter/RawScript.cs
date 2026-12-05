@@ -25,11 +25,38 @@ namespace Loupedeck.VoiceMeeterPlugin.Library.Voicemeeter
         public static Boolean IsScript(String api) =>
             api?.Contains('=') == true || api?.Contains(';') == true;
 
-        public static String[] SplitCommands(String api) =>
-            Regex.Split(api ?? String.Empty, @"[;\r\n,]")
-                .Select(c => c.Trim())
-                .Where(c => c.Length > 0)
-                .ToArray();
+        /// <summary>
+        /// Splits a script into its commands at <c>;</c>, <c>,</c> and line breaks, like Voicemeeter does, but
+        /// not inside quoted text: <c>Strip[0].Label = "Mic, Desk"</c> stays one command.
+        /// </summary>
+        public static String[] SplitCommands(String api)
+        {
+            var commands = new List<String>();
+            if (String.IsNullOrEmpty(api))
+            {
+                return [];
+            }
+
+            var start = 0;
+            var quoted = false;
+            for (var i = 0; i < api.Length; i++)
+            {
+                switch (api[i])
+                {
+                    case '"':
+                        quoted = !quoted;
+                        break;
+
+                    case ';' or ',' or '\r' or '\n' when !quoted:
+                        commands.Add(api[start..i]);
+                        start = i + 1;
+                        break;
+                }
+            }
+
+            commands.Add(api[start..]);
+            return commands.Select(c => c.Trim()).Where(c => c.Length > 0).ToArray();
+        }
 
         public static String GetTarget(String command)
         {
