@@ -204,9 +204,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return null;
             }
 
+            // Parameters only exist once Voicemeeter connected for the first time.
             return this._bindings.TryGetValue(actionParameter, out var binding)
                 ? this.VmService.StateManager.GetAdjustmentImage(binding, imageSize)
-                : null;
+                : DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
         }
 
         protected override BitmapImage GetCommandImage(String actionParameter, PluginImageSize imageSize) => this.GetAdjustmentImage(actionParameter, imageSize);

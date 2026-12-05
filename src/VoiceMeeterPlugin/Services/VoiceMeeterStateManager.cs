@@ -1,5 +1,6 @@
 namespace Loupedeck.VoiceMeeterPlugin.Services
 {
+    using System.Diagnostics;
     using System.Globalization;
 
     using Extensions;
@@ -209,8 +210,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             PluginLog.Info("VM state manager: start requested");
             this.Stop();
             this._application = application;
-            PerfCounters.Describe = this.DescribeTargets;
-            PerfCounters.Start();
 
             await this.TryConnectAsync().ConfigureAwait(false);
 
@@ -323,6 +322,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             PluginLog.Info("VM sync: refresh-all start");
             this.RefreshAll();
             PluginLog.Info("VM sync: refresh-all end");
+
+            // Replace the offline placeholder on every button, changed value or not.
+            this.NotifyAllTargets();
             return true;
         }
 
@@ -330,6 +332,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         {
             var delay = TimeSpan.FromSeconds(1);
             var immediateRetry = false;
+            var waitingForProcess = false;
 
             try
             {
@@ -356,6 +359,22 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                     immediateRetry = false;
 
+                    // Checking for the process is cheap and silent; a login attempt logs and briefly takes a
+                    // Voicemeeter client slot. So while Voicemeeter is closed, only watch for it to start.
+                    if (!IsVoicemeeterRunning())
+                    {
+                        if (!waitingForProcess)
+                        {
+                            waitingForProcess = true;
+                            PluginLog.Info("VM reconnect loop: Voicemeeter not running, waiting for it to start");
+                        }
+
+                        delay = TimeSpan.FromSeconds(1);
+                        continue;
+                    }
+
+                    waitingForProcess = false;
+
                     PluginLog.Info($"VM reconnect loop: trying connect, delay={delay.TotalSeconds:0}s");
                     if (await this.TryConnectAsync().ConfigureAwait(false))
                     {
@@ -364,7 +383,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                         continue;
                     }
 
-                    delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 30));
+                    // Voicemeeter is running but not ready yet (engine still starting): retry soon.
+                    delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, 4));
                     PluginLog.Warning($"VM reconnect loop: connect failed, nextDelay={delay.TotalSeconds:0}s");
                 }
             }
@@ -413,6 +433,44 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             this.RequestParameterRefresh();
         }
 
+        // voicemeeter.exe, voicemeeterpro.exe, voicemeeter8.exe / voicemeeter8x64.exe (and their x64 variants).
+        private static Boolean IsVoicemeeterRunning()
+        {
+            Process[] processes = [];
+            try
+            {
+                processes = Process.GetProcesses();
+                return processes.Any(p => p.ProcessName.StartsWith("voicemeeter", StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                // If we can't tell, let the login attempt decide.
+                return true;
+            }
+            finally
+            {
+                foreach (var process in processes)
+                {
+                    process.Dispose();
+                }
+            }
+        }
+
+        // Every button changes look on connect/disconnect (offline placeholder <-> live state).
+        private void NotifyAllTargets()
+        {
+            String[] keys;
+            lock (this._gate)
+            {
+                keys = this._callbacks.Keys.ToArray();
+            }
+
+            if (keys.Length > 0)
+            {
+                this.NotifyChanged(keys);
+            }
+        }
+
         private void DisconnectSession(Boolean signalReconnect = true)
         {
             var wasConnected = false;
@@ -439,6 +497,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 this._remoteSession?.Dispose();
                 this._remoteSession = null;
+            }
+
+            if (wasConnected)
+            {
+                this.NotifyAllTargets();
             }
 
             if (signalReconnect && wasConnected)
@@ -856,6 +919,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetBooleanImage(String key, Int32 state, String parameterName = null)
         {
+            if (!this._connected)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._booleanSnapshots.TryGetValue(key, out var snapshot))
@@ -866,7 +934,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{state}:{parameterName ?? "default"}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var cachedImage))
                 {
-                    PerfCounters.CacheHit();
                     return cachedImage.Copy();
                 }
 
@@ -887,6 +954,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetAdjustmentImage(String key, PluginImageSize imageSize)
         {
+            if (!this._connected)
+            {
+                return DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
+            }
+
             lock (this._gate)
             {
                 if (!this._adjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -898,7 +970,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{imageSize}|{AdjustmentVisualKey(snapshot.Value, definition.ScaleFactor)}|{snapshot.IsMuted}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    PerfCounters.CacheHit();
                     return image;
                 }
 
@@ -931,6 +1002,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(String key)
         {
+            if (!this._connected)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._rawCommandSnapshots.TryGetValue(key, out var snapshot))
@@ -941,7 +1017,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = snapshot.IsOn ? "on" : "off";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    PerfCounters.CacheHit();
                     return image;
                 }
 
@@ -954,8 +1029,14 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(RawCommandBinding binding) => binding == null ? null : this.GetRawCommandImage(binding.StateKey);
 
-        public BitmapImage GetRawAdjustmentImage(String key)
+        public BitmapImage GetRawAdjustmentImage(String key, Int32 dim = 80)
         {
+            dim = Math.Clamp(dim, 16, 256);
+            if (!this._connected)
+            {
+                return DrawingHelper.DrawOfflineImage(dim);
+            }
+
             lock (this._gate)
             {
                 if (!this._rawAdjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -963,16 +1044,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                var rounded =this.RawAdjustmentVisualValue(snapshot.Value, snapshot.Steps);
-                var cacheKey = rounded.ToString(CultureInfo.InvariantCulture);
+                var rounded = this.RawAdjustmentVisualValue(snapshot.Value, snapshot.Steps);
+                var cacheKey = $"{dim}|{rounded.ToString(CultureInfo.InvariantCulture)}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    PerfCounters.CacheHit();
                     return image;
                 }
 
                 image = DrawingHelper.DrawVolumeBar(
-                    PluginImageSize.Width60,
+                    dim,
                     snapshot.BackgroundColor.ToBitmapColor(),
                     snapshot.ForegroundColor.ToBitmapColor(),
                     rounded,
@@ -988,7 +1068,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey);
+        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding, Int32 dim = 80) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey, dim);
 
         public Single GetRawAdjustmentValue(String key)
         {
@@ -1036,8 +1116,16 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public String GetLevelDisplayName(LevelBinding binding) => binding == null ? null : this.GetLevelDisplayName(binding.StateKey);
 
-        public BitmapImage GetLevelImage(String key)
+        // dim: the size the SDK asked for. The images used to be drawn at a fixed 50 px, which the service shows
+        // unscaled, so the meter only filled the middle of the button.
+        public BitmapImage GetLevelImage(String key, Int32 dim = 80)
         {
+            dim = Math.Clamp(dim, 16, 256);
+            if (!this._connected)
+            {
+                return DrawingHelper.DrawOfflineImage(dim);
+            }
+
             lock (this._gate)
             {
                 if (!this._levelSnapshots.TryGetValue(key, out var snapshot))
@@ -1045,18 +1133,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     return null;
                 }
 
-                // Level values are stored quantized to whole percent, so at most 101 images exist per level button.
+                // Level values are stored quantized to whole percent, so at most 101 images exist per size.
                 var percent = LevelPercent(snapshot.Value);
-                var cacheKey = percent.ToString(CultureInfo.InvariantCulture);
+                var cacheKey = $"{dim}|{percent.ToString(CultureInfo.InvariantCulture)}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    PerfCounters.CacheHit();
                     return image;
                 }
 
                 var clamped = percent / 100f;
                 image = DrawingHelper.DrawVolumeBar(
-                    PluginImageSize.Width60,
+                    dim,
                     snapshot.BackgroundColor.ToBitmapColor(),
                     snapshot.ForegroundColor.ToBitmapColor(),
                     clamped,
@@ -1073,7 +1160,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetLevelImage(LevelBinding binding) => binding == null ? null : this.GetLevelImage(binding.StateKey);
+        public BitmapImage GetLevelImage(LevelBinding binding, Int32 dim = 80) => binding == null ? null : this.GetLevelImage(binding.StateKey, dim);
 
         public void UpdateBooleanTargetState(String key, Boolean isOn)
         {
@@ -1489,7 +1576,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             foreach (var callback in callbacks)
             {
-                PerfCounters.Notification();
                 callback();
             }
         }
@@ -1597,15 +1683,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private static String ToKeyColor(SKColor color) => $"#{color.Red:x2}{color.Green:x2}{color.Blue:x2}";
 
-        private String DescribeTargets()
-        {
-            lock (this._gate)
-            {
-                var targets = this._booleanDefinitions.Count + this._adjustmentDefinitions.Count + this._rawCommandSnapshots.Count + this._rawAdjustmentSnapshots.Count;
-                return $"targets={targets}, levels={this._levelSnapshots.Count}, parameterRefreshes={Interlocked.Exchange(ref this._parameterRefreshCount, 0)}";
-            }
-        }
-
         // Parameter refresh throttle.
         // A fader drag in Voicemeeter makes every dirty poll report changes, and each refresh re-reads every
         // registered target. Refresh at most once per interval (the meters' rate); a change arriving inside
@@ -1613,7 +1690,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private static readonly TimeSpan ParameterRefreshInterval = LevelInterval;
         private Int64 _lastParameterRefreshTicks;
         private Int32 _parameterRefreshPending;
-        private Int64 _parameterRefreshCount;
 
         private void RequestParameterRefresh()
         {
@@ -1646,7 +1722,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private void RunParameterRefresh()
         {
             Interlocked.Exchange(ref this._lastParameterRefreshTicks, DateTime.UtcNow.Ticks);
-            Interlocked.Increment(ref this._parameterRefreshCount);
             this.RefreshFromParameters();
         }
 
@@ -1715,7 +1790,6 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             this._disposed = true;
             this.Stop();
-            PerfCounters.Stop();
         }
     }
 }

@@ -105,7 +105,7 @@ public class RawAdjustment : ActionEditorAdjustment
 
         var binding = this.VmService.StateManager.CreateRawAdjustmentBinding(parameters.Item1, parameters.Item2, parameters.Item3, parameters.Item4, parameters.Item5, parameters.Item6, parameters.Item7);
         this.EnsureRegistered(binding);
-        return this.VmService.StateManager.GetRawAdjustmentImage(binding);
+        return this.VmService.StateManager.GetRawAdjustmentImage(binding, Math.Min(imageWidth, imageHeight));
     }
 
     protected override Boolean ApplyAdjustment(ActionEditorActionParameters actionParameters, Int32 diff)

@@ -120,7 +120,7 @@ public class LevelsCommand : ActionEditorCommand
 
         var binding = this.VmService.StateManager.CreateLevelBinding(parameters.Item1, parameters.Item2.LevelType, parameters.Item2.ChannelNumber, parameters.Item3, parameters.Item4);
         this.EnsureRegistered(binding);
-        return this.VmService.StateManager.GetLevelImage(binding);
+        return this.VmService.StateManager.GetLevelImage(binding, Math.Min(imageWidth, imageHeight));
     }
 
     private void EnsureRegistered(VoiceMeeterStateManager.LevelBinding binding)
