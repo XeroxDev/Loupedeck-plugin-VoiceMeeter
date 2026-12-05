@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   draft-release:
-    if: "!contains(github.event.head_commit.message, 'chore(main): release')"
     runs-on: windows-latest
     steps:
       - name: Check out Git repository
@@ -20,7 +19,7 @@ jobs:
           path: './'
           fetch-depth: 0
       - name: release-please
-        uses: googleapis/release-please-action@v4
+        uses: googleapis/release-please-action@v5
         id: release
         with:
           target-branch: main
