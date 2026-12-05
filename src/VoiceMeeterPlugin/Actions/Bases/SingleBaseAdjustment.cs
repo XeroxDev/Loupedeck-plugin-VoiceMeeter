@@ -64,7 +64,38 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                     this.DisplayName,
                     $"{groupName} ({hi + 1 + this.Offset})"
                 );
+                this.SubscribeIfLoaded(parameterKey);
             }
+        }
+
+        // CreateCommands waits for Voicemeeter, so after boot it adds parameters long after OnLoad ran.
+        // Whichever of the two comes second subscribes them.
+        private readonly Object _subscriptionGate = new();
+        private Boolean _loaded;
+        private readonly HashSet<String> _subscribed = new(StringComparer.Ordinal);
+
+        private void SubscribeIfLoaded(String actionParameter)
+        {
+            lock (this._subscriptionGate)
+            {
+                if (this._loaded)
+                {
+                    this.SubscribeParameter(actionParameter);
+                }
+            }
+        }
+
+        private void SubscribeParameter(String actionParameter)
+        {
+            if (!this._subscribed.Add(actionParameter))
+            {
+                return;
+            }
+
+            var binding = this._bindings[actionParameter];
+            this._subscriptions.Add(
+                this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged(actionParameter))
+            );
         }
 
         protected override Boolean OnLoad()
@@ -74,12 +105,13 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return base.OnLoad();
             }
 
-            foreach (var actionParameter in this._actionParameters)
+            lock (this._subscriptionGate)
             {
-                var binding = this._bindings[actionParameter];
-                this._subscriptions.Add(
-                    this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged(actionParameter))
-                );
+                this._loaded = true;
+                foreach (var actionParameter in this._actionParameters.ToArray())
+                {
+                    this.SubscribeParameter(actionParameter);
+                }
             }
 
             return base.OnLoad();
@@ -92,12 +124,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return base.OnUnload();
             }
 
-            foreach (var subscription in this._subscriptions)
+            lock (this._subscriptionGate)
             {
-                subscription.Dispose();
+                this._loaded = false;
+                foreach (var subscription in this._subscriptions)
+                {
+                    subscription?.Dispose();
+                }
+
+                this._subscriptions.Clear();
+                this._subscribed.Clear();
             }
 
-            this._subscriptions.Clear();
             return base.OnUnload();
         }
 
