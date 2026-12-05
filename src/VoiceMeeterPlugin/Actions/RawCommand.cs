@@ -23,7 +23,6 @@
 namespace Loupedeck.VoiceMeeterPlugin.Actions;
 
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 using Helpers;
 
@@ -136,18 +135,19 @@ public class RawCommand : MultistateActionEditorCommand
 
         try
         {
-            if (IsScript(binding.Api))
+            if (RawScript.IsScript(binding.Api))
             {
-                var script = BuildScript(binding.Api);
+                var script = RawScript.Build(binding.Api, ReadParameter);
                 Remote.SetParameters(script);
 
-                // Voicemeeter applies scripts asynchronously: reading the state target back right away often
-                // still returns the old value, and the button flashed back until the next refresh. Take the
-                // value the script assigns to it instead; if it doesn't assign one, the next refresh decides.
-                if (TryGetAssignedState(script, binding.Target, out var stateTarget))
+                // Voicemeeter applies scripts asynchronously: reading the values back right away often still
+                // returns the old ones, and the button flashed back until the next refresh. Derive the state from
+                // what the script assigns instead; a script without readable assignments has no state.
+                var expected = RawScript.ExpectedAfterRun(binding.Api, script, ReadParameter);
+                if (expected.HasValue)
                 {
-                    this.VmService.StateManager.UpdateRawCommandState(binding, stateTarget);
-                    this.SetCurrentState(actionParameters, stateTarget ? 1 : 0);
+                    this.VmService.StateManager.UpdateRawCommandState(binding, expected.Value);
+                    this.SetCurrentState(actionParameters, expected.Value ? 1 : 0);
                 }
             }
             else
@@ -222,70 +222,6 @@ public class RawCommand : MultistateActionEditorCommand
             SKColor.TryParse(offColor, out var off) ? off : ColorHelper.Inactive);
     }
 
-    private static Boolean IsScript(String api) =>
-        api?.Contains("=") == true || api?.Contains(";") == true;
-
-    private static String BuildScript(String api)
-    {
-        var commands = Regex.Split(api, @"[;\r\n,]");
-        for (var i = 0; i < commands.Length; i++)
-        {
-            commands[i] = BuildCommand(commands[i]);
-        }
-
-        return String.Join(";", commands);
-    }
-
-    private static String BuildCommand(String command)
-    {
-        var trimmedCommand = command.Trim();
-        if (String.IsNullOrWhiteSpace(trimmedCommand))
-        {
-            return trimmedCommand;
-        }
-
-        if (!trimmedCommand.Contains("%toggle%"))
-        {
-            return trimmedCommand;
-        }
-
-        if (!TryReadBooleanState(GetCommandTarget(trimmedCommand), out var currentValue))
-        {
-            throw new InvalidOperationException($"The command '{trimmedCommand}' cannot be toggled.");
-        }
-
-        return trimmedCommand.Replace("%toggle%", currentValue ? "0" : "1");
-    }
-
-    // The last assignment to target in a built script (toggles already expanded), read the same way as
-    // TryReadBooleanState reads Voicemeeter: exactly 1 is on.
-    private static Boolean TryGetAssignedState(String script, String target, out Boolean value)
-    {
-        value = false;
-        if (String.IsNullOrWhiteSpace(script) || String.IsNullOrWhiteSpace(target))
-        {
-            return false;
-        }
-
-        var found = false;
-        foreach (var command in script.Split(';'))
-        {
-            var assignmentIndex = command.IndexOf('=');
-            if (assignmentIndex < 0 || !String.Equals(GetCommandTarget(command), target.Trim(), StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (Single.TryParse(command[(assignmentIndex + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var assigned))
-            {
-                value = (Int32)assigned == 1;
-                found = true;
-            }
-        }
-
-        return found;
-    }
-
     private static Boolean TryReadBooleanState(String api, out Boolean value)
     {
         value = false;
@@ -306,19 +242,9 @@ public class RawCommand : MultistateActionEditorCommand
         return true;
     }
 
-    private static String GetPrimaryTarget(String api) =>
-        GetCommandTarget(Regex.Split(api ?? String.Empty, @"[;\r\n,]")[0]);
-
-    private static String GetCommandTarget(String command)
+    private static Boolean ReadParameter(String parameter, out Single value)
     {
-        if (String.IsNullOrWhiteSpace(command))
-        {
-            return null;
-        }
-
-        var assignmentIndex = command.IndexOf('=');
-        return assignmentIndex >= 0
-            ? command.Substring(0, assignmentIndex).Trim()
-            : command.Trim();
+        value = 0f;
+        return !String.IsNullOrWhiteSpace(parameter) && RemoteWrapper.GetParameter(parameter, ref value) == 0;
     }
 }
