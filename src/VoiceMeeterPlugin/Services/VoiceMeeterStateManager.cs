@@ -570,7 +570,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             $"level:{BuildLevelConfig(name, backgroundColor, foregroundColor)}:{levelType}:{channelNumber}";
 
         public static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
-            $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{NormalizeRawCommandTarget(api)}";
+            $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{String.Join(";", RawScript.SplitCommands(api))}";
 
         public static String BuildRawAdjustmentKey(String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor) =>
             $"raw-adjustment:{BuildRawAdjustmentConfig(name, steps, minValue, maxValue, backgroundColor, foregroundColor)}:{NormalizeKey(api)}";
@@ -1479,7 +1479,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            var value = this.TryGetBooleanState(this.GetRawCommandTarget(snapshot.Api), out var isOn) && isOn;
+            // A plain parameter is on when it is 1; a script is on while Voicemeeter matches it (see RawScript).
+            var value = RawScript.IsScript(snapshot.Api)
+                ? RawScript.Evaluate(snapshot.Api, ReadParameter) == true
+                : this.TryGetBooleanState(RawScript.GetTarget(snapshot.Api), out var isOn) && isOn;
             if (snapshot.IsOn == value)
             {
                 return false;
@@ -1602,22 +1605,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private String GetAdjustmentParameter(AdjustmentDefinition definition) =>
             $"{(definition.IsStrip ? "Strip" : "Bus")}[{definition.ChannelIndex + definition.Offset}]";
 
-        private String GetRawCommandTarget(String api)
+        private static Boolean ReadParameter(String parameter, out Single value)
         {
-            if (String.IsNullOrWhiteSpace(api))
-            {
-                return null;
-            }
-
-            var commands = api.Split(new[] { ';', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (commands.Length == 0)
-            {
-                return null;
-            }
-
-            var first = commands[0].Trim();
-            var index = first.IndexOf('=');
-            return index >= 0 ? first[..index].Trim() : first;
+            value = 0f;
+            return !String.IsNullOrWhiteSpace(parameter) && RemoteWrapper.GetParameter(parameter, ref value) == 0;
         }
 
         private Boolean TryGetBooleanState(String api, out Boolean value)
@@ -1661,23 +1652,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private static String BuildRawAdjustmentConfig(String name, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor) =>
             $"name={NormalizeKey(name)}|steps={steps.ToString(CultureInfo.InvariantCulture)}|min={minValue}|max={maxValue}|bg={ToKeyColor(backgroundColor)}|fg={ToKeyColor(foregroundColor)}";
 
-        private static String NormalizeRawCommandTarget(String api)
-        {
-            if (String.IsNullOrWhiteSpace(api))
-            {
-                return String.Empty;
-            }
-
-            var commands = api.Split(new[] { ';', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (commands.Length == 0)
-            {
-                return String.Empty;
-            }
-
-            var first = commands[0].Trim();
-            var index = first.IndexOf('=');
-            return index >= 0 ? first[..index].Trim() : first;
-        }
+        private static String NormalizeRawCommandTarget(String api) =>
+            RawScript.GetTarget(RawScript.SplitCommands(api).FirstOrDefault()) ?? String.Empty;
 
         private static String NormalizeKey(String value) => String.IsNullOrWhiteSpace(value) ? String.Empty : value.Trim();
 
