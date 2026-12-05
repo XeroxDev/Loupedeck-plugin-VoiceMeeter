@@ -20,10 +20,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             On
         }
 
-        private readonly List<String> _actionParameters = [];
-        private readonly List<IDisposable> _subscriptions = [];
         // Written by CreateCommands on a background thread while the SDK already reads it (images, presses).
         private readonly ConcurrentDictionary<String, VoiceMeeterStateManager.BooleanBinding> _bindings = new(StringComparer.Ordinal);
+        private readonly OnDemandTargets _targets;
         public Boolean IsRealClass { get; set; }
         private Boolean IsStrip { get; }
         private Int32 Offset { get; set; }
@@ -43,6 +42,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             this.IsStrip = isStrip;
             this.ActiveColor = activeColor ?? ColorHelper.Active;
             this.InactiveColor = inactiveColor ?? ColorHelper.Inactive;
+            this._targets = new OnDemandTargets(this.RegisterTarget, this.SubscribeTarget, p => this.ActionImageChanged(p));
             if (!this.IsRealClass)
             {
                 return;
@@ -67,24 +67,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 for (var special = 1; special <= specialCount; special++)
                 {
                     var key = GetActionParameterName(hi, cmd, special);
-                    var binding = this.VmService.StateManager.CreateBooleanBinding(this.IsStrip, true, cmd, offset, hi, special - 1, $"{this.DisplayName}{special}", this.ActiveColor, this.InactiveColor);
-                    this._bindings[key] = binding;
-                    lock (this._subscriptionGate)
-                    {
-                        this._actionParameters.Add(key);
-                    }
+                    this._bindings[key] = this.VmService.StateManager.CreateBooleanBinding(this.IsStrip, true, cmd, offset, hi, special - 1, $"{this.DisplayName}{special}", this.ActiveColor, this.InactiveColor);
 
                     var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
-                    this.VmService.StateManager.RegisterBooleanTarget(binding);
-
                     this.AddParameter(
                         key,
                         $"{this.DisplayName}{special}",
                         $"{groupName} ({hi + 1 + this.Offset})"
                     );
-                    this.SubscribeIfLoaded(key);
                 }
             }
+
+            this._targets.MarkReady();
         }
 
         public async Task CreateCommands(Int32 stripCount, String cmd, Int32 offset, String displayName = null)
@@ -100,49 +94,38 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             for (var hi = 0; hi < stripCount; hi++)
             {
                 var key = GetActionParameterName(hi, cmd);
-                var binding = this.VmService.StateManager.CreateBooleanBinding(this.IsStrip, false, cmd, offset, 0, hi, this.DisplayName, this.ActiveColor, this.InactiveColor);
-                this._bindings[key] = binding;
-                lock (this._subscriptionGate)
-                {
-                    this._actionParameters.Add(key);
-                }
+                this._bindings[key] = this.VmService.StateManager.CreateBooleanBinding(this.IsStrip, false, cmd, offset, 0, hi, this.DisplayName, this.ActiveColor, this.InactiveColor);
 
                 var groupName = this.VmService.StateManager.GetChannelLabel(this.IsStrip, hi + this.Offset);
-
-                this.VmService.StateManager.RegisterBooleanTarget(binding);
-
                 this.AddParameter(
                     key,
                     this.DisplayName,
                     $"{groupName} ({hi + 1 + this.Offset})"
                 );
-                this.SubscribeIfLoaded(key);
             }
+
+            this._targets.MarkReady();
         }
 
-        // CreateCommands waits for Voicemeeter, so after boot it adds parameters long after OnLoad ran.
-        // Whichever of the two comes second subscribes them. The gate only guards the bookkeeping: Subscribe
-        // runs the callback right away, which calls into the SDK, so it must not run under the gate.
-        private readonly Object _subscriptionGate = new();
-        private Boolean _loaded;
-        private readonly HashSet<String> _subscribed = new(StringComparer.Ordinal);
-
-        private void SubscribeIfLoaded(String actionParameter)
+        private Boolean RegisterTarget(String actionParameter)
         {
-            lock (this._subscriptionGate)
-            {
-                if (!this._loaded || !this._subscribed.Add(actionParameter))
-                {
-                    return;
-                }
-            }
-
             if (!this._bindings.TryGetValue(actionParameter, out var binding))
             {
-                return;
+                return false;
             }
 
-            var subscription = this.VmService.StateManager.Subscribe(binding, () =>
+            this.VmService.StateManager.RegisterBooleanTarget(binding);
+            return true;
+        }
+
+        private IDisposable SubscribeTarget(String actionParameter)
+        {
+            if (!this._bindings.TryGetValue(actionParameter, out var binding))
+            {
+                return null;
+            }
+
+            return this.VmService.StateManager.Subscribe(binding, () =>
             {
                 var snapshot = this.VmService.StateManager.GetChannelSnapshot(binding);
                 if (snapshot != null)
@@ -152,37 +135,13 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 
                 this.ActionImageChanged(actionParameter);
             });
-
-            lock (this._subscriptionGate)
-            {
-                if (this._loaded && this._subscribed.Contains(actionParameter))
-                {
-                    this._subscriptions.Add(subscription);
-                    return;
-                }
-            }
-
-            // Unloaded meanwhile.
-            subscription?.Dispose();
         }
 
         protected override Boolean OnLoad()
         {
-            if (!this.IsRealClass)
+            if (this.IsRealClass)
             {
-                return base.OnLoad();
-            }
-
-            String[] existing;
-            lock (this._subscriptionGate)
-            {
-                this._loaded = true;
-                existing = this._actionParameters.ToArray();
-            }
-
-            foreach (var actionParameter in existing)
-            {
-                this.SubscribeIfLoaded(actionParameter);
+                this._targets.Load();
             }
 
             return base.OnLoad();
@@ -190,23 +149,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 
         protected override Boolean OnUnload()
         {
-            if (!this.IsRealClass)
+            if (this.IsRealClass)
             {
-                return base.OnUnload();
-            }
-
-            IDisposable[] subscriptions;
-            lock (this._subscriptionGate)
-            {
-                this._loaded = false;
-                subscriptions = this._subscriptions.ToArray();
-                this._subscriptions.Clear();
-                this._subscribed.Clear();
-            }
-
-            foreach (var subscription in subscriptions)
-            {
-                subscription?.Dispose();
+                this._targets.Unload();
             }
 
             return base.OnUnload();
@@ -214,12 +159,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
 
         protected override void RunCommand(String actionParameter)
         {
-            if (!this.IsRealClass)
-            {
-                return;
-            }
-
-            if (!this._bindings.TryGetValue(actionParameter, out var binding))
+            if (!this.IsRealClass || !this._targets.Use(actionParameter) || !this._bindings.TryGetValue(actionParameter, out var binding))
             {
                 return;
             }
@@ -240,7 +180,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             }
 
             // Before the first connect the parameter doesn't exist yet: let the SDK use its default name.
-            return this._bindings.TryGetValue(actionParameter, out var binding)
+            return this._targets.Use(actionParameter) && this._bindings.TryGetValue(actionParameter, out var binding)
                 ? this.VmService.StateManager.GetBooleanDisplayName(binding, state)
                 : null;
         }
@@ -252,7 +192,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
                 return null;
             }
 
-            if (actionParameter == null || !this._bindings.TryGetValue(actionParameter, out var binding))
+            if (!this._targets.Use(actionParameter) || !this._bindings.TryGetValue(actionParameter, out var binding))
             {
                 // Parameters only exist once Voicemeeter connected for the first time.
                 return DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
