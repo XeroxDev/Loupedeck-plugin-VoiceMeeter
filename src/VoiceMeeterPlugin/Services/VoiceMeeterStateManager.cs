@@ -970,7 +970,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{imageSize}|{AdjustmentVisualKey(snapshot.Value, definition.ScaleFactor)}|{snapshot.IsMuted}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    return image;
+                    return image.Copy();
                 }
 
                 var backgroundColor = snapshot.IsMuted
@@ -994,7 +994,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
-                return image;
+                return image.Copy();
             }
         }
 
@@ -1017,13 +1017,13 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = snapshot.IsOn ? "on" : "off";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    return image;
+                    return image.Copy();
                 }
 
                 image = DrawingHelper.DrawDefaultImage(snapshot.Name, String.Empty, snapshot.IsOn ? snapshot.OnColor : snapshot.OffColor);
                 CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
-                return image;
+                return image.Copy();
             }
         }
 
@@ -1048,7 +1048,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{dim}|{rounded.ToString(CultureInfo.InvariantCulture)}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    return image;
+                    return image.Copy();
                 }
 
                 image = DrawingHelper.DrawVolumeBar(
@@ -1064,7 +1064,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 CacheImage(snapshot.RenderedImages, cacheKey, image);
                 snapshot.Image = image;
-                return image;
+                return image.Copy();
             }
         }
 
@@ -1138,7 +1138,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 var cacheKey = $"{dim}|{percent.ToString(CultureInfo.InvariantCulture)}";
                 if (snapshot.RenderedImages.TryGetValue(cacheKey, out var image))
                 {
-                    return image;
+                    return image.Copy();
                 }
 
                 var clamped = percent / 100f;
@@ -1156,7 +1156,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 snapshot.RenderedImages[cacheKey] = image;  // bounded to 101 entries by the quantization
                 snapshot.Image = image;
-                return image;
+                return image.Copy();
             }
         }
 
@@ -1742,6 +1742,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         // Rendered images are cached per visual state. Cap each target's cache so a wide adjustment range
         // can't grow it without bound; when full it simply starts over.
+        // Getters always hand out image.Copy(), never the cached instance: the SDK shows black when one
+        // BitmapImage instance reaches several buttons (e.g. two identically configured buttons share a target).
         private const Int32 MaxCachedImagesPerTarget = 64;
 
         private static void CacheImage(Dictionary<String, BitmapImage> cache, String key, BitmapImage image)
