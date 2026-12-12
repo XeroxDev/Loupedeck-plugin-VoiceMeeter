@@ -188,12 +188,13 @@ Adjusts any numeric VoiceMeeter parameter with a dial.
 
 Shows a live stereo level meter for a strip or bus: one bar for the left channel and one for the right, with the name above them. Drawn by `Helpers/LevelMeterRenderer` (see below).
 
-**Editor fields:** `name` (required), `channel_preset` (required), `channel_number`, `channel_type` (required), `bgcolor`, `fgcolor`
+**Editor fields:** `name` (required), `channel_preset` (required), `channel_number`, `channel_type` (required), `bgcolor`, `fgcolor`, `textcolor`
 
 - `channel_preset` - Any strip or bus on the detected edition, named like the action groups (e.g. `Physical In · In 1`, `Physical Out · A2`), or `Custom` to meter the single channel `channel_number` (0–99). Channel numbers come from `Helpers/LevelChannels` (see below).
 - `channel_type` - `PreFaderInput`, `PostFaderInput`, `PostMuteInput` or `Output`. Bus presets always use `Output`; strip presets use `PostFaderInput` if `Output` is selected. `Custom` uses the type as selected.
 - `bgcolor` - Background colour; black if empty
 - `fgcolor` ("Bar Color") - One colour for the bars; if empty, bars use level zones: green, yellow from -20 dB, red from -10 dB
+- `textcolor` ("Name Color") - Colour of the name text; white if empty
 
 Preset ids are `preset_strip1`, `preset_vaio`, `preset_a1`, `preset_b1` and so on. Ids saved by the earlier single-channel presets (`preset_strip1_left`, `preset_a1_right`, …) still resolve, to the stereo meter of the same strip or bus. A preset for a strip or bus the edition doesn't have shows no image.
 
@@ -472,7 +473,7 @@ static ColorZone GetColorZone(Single db)                  // Green, Yellow (≥ 
 static Single CalculateMeterFraction(Single db)           // -60..0 dB → 0..1
 static Int32 CalculateBarHeight(Single fraction, Int32 maxHeight)
 static Int32 CalculateBarWidth(Int32 totalWidth, Int32 channelCount)
-static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 height, BitmapColor backgroundColor, BitmapColor? barColor)
+static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 height, BitmapColor backgroundColor, BitmapColor? barColor, BitmapColor nameColor)
 ```
 
 The scale, zones and baseline follow the meter in the Streaming Assistant (OBS) plugin, which was tuned on a device.

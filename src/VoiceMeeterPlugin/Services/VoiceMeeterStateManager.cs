@@ -73,6 +73,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             /// <summary>Single bar colour; <c>null</c> uses the green/yellow/red level zones.</summary>
             public SKColor? BarColor { get; init; }
+            public SKColor NameColor { get; init; }
         }
 
         private sealed class CallbackRegistration : IDisposable
@@ -159,6 +160,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             public Single[] Values { get; set; }
             public SKColor BackgroundColor { get; set; }
             public SKColor? BarColor { get; set; }
+            public SKColor NameColor { get; set; }
         }
 
         private sealed class BooleanDefinition
@@ -547,8 +549,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         private static String BuildAdjustmentKey(String api) => $"adjustment:{NormalizeKey(api)}";
 
-        private static String BuildLevelKey(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor) =>
-            $"level:{BuildLevelConfig(name, backgroundColor, barColor)}:{levelType}:{String.Join(",", channelNumbers)}";
+        private static String BuildLevelKey(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor, SKColor nameColor) =>
+            $"level:{BuildLevelConfig(name, backgroundColor, barColor, nameColor)}:{levelType}:{String.Join(",", channelNumbers)}";
 
         private static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
             $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{NormalizeRawCommandTarget(api)}";
@@ -625,16 +627,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             };
         }
 
-        public LevelBinding CreateLevelBinding(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor)
+        public LevelBinding CreateLevelBinding(String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor, SKColor nameColor)
         {
             return new LevelBinding
             {
-                StateKey = BuildLevelKey(name, levelType, channelNumbers, backgroundColor, barColor),
+                StateKey = BuildLevelKey(name, levelType, channelNumbers, backgroundColor, barColor, nameColor),
                 Name = name,
                 LevelType = levelType,
                 ChannelNumbers = channelNumbers,
                 BackgroundColor = backgroundColor,
                 BarColor = barColor,
+                NameColor = nameColor,
             };
         }
 
@@ -743,7 +746,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor)
+        public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor, SKColor nameColor)
         {
             Boolean changed;
             lock (this._gate)
@@ -757,6 +760,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     Values = new Single[channelNumbers.Length],
                     BackgroundColor = backgroundColor,
                     BarColor = barColor,
+                    NameColor = nameColor,
                 };
                 changed = this.RefreshLevelTarget(key, false);
             }
@@ -797,7 +801,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             this.RegisterRawAdjustmentTarget(binding.StateKey, binding.Name, binding.Api, binding.Steps, binding.MinValue, binding.MaxValue, binding.BackgroundColor, binding.ForegroundColor);
 
         public void RegisterLevelTarget(LevelBinding binding) =>
-            this.RegisterLevelTarget(binding.StateKey, binding.Name, binding.LevelType, binding.ChannelNumbers, binding.BackgroundColor, binding.BarColor);
+            this.RegisterLevelTarget(binding.StateKey, binding.Name, binding.LevelType, binding.ChannelNumbers, binding.BackgroundColor, binding.BarColor, binding.NameColor);
 
         public ChannelSnapshot GetChannelSnapshot(String key)
         {
@@ -991,7 +995,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     width,
                     height,
                     snapshot.BackgroundColor.ToBitmapColor(),
-                    snapshot.BarColor?.ToBitmapColor()));
+                    snapshot.BarColor?.ToBitmapColor(),
+                    snapshot.NameColor.ToBitmapColor()));
             }
         }
 
@@ -1445,8 +1450,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             return name;
         }
 
-        private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor? barColor) =>
-            $"name={NormalizeKey(name)}|bg={ToKeyColor(backgroundColor)}|bar={(barColor.HasValue ? ToKeyColor(barColor.Value) : "zones")}";
+        private static String BuildLevelConfig(String name, SKColor backgroundColor, SKColor? barColor, SKColor nameColor) =>
+            $"name={NormalizeKey(name)}|bg={ToKeyColor(backgroundColor)}|bar={(barColor.HasValue ? ToKeyColor(barColor.Value) : "zones")}|text={ToKeyColor(nameColor)}";
 
         private static String BuildRawCommandConfig(String name, SKColor onColor, SKColor offColor) =>
             $"name={NormalizeKey(name)}|on={ToKeyColor(onColor)}|off={ToKeyColor(offColor)}";

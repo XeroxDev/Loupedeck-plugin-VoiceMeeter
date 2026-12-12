@@ -99,6 +99,10 @@ public class LevelsCommand : ActionEditorCommand
             new ActionEditorTextbox("fgcolor", "Bar Color (Optional)", "Hex color for the level bars (e.g., #00FF00); if empty, bars are green, yellow above -20 dB and red above -10 dB")
                 .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
         );
+        this.ActionEditor.AddControlEx(
+            new ActionEditorTextbox("textcolor", "Name Color (Optional)", "Hex color for the name text (e.g., #FFFF00); white if empty")
+                .SetRegex("^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$")
+        );
 
         this.ActionEditor.ListboxItemsRequested += (_, e) =>
         {
@@ -180,7 +184,7 @@ public class LevelsCommand : ActionEditorCommand
     }
 
     private VoiceMeeterStateManager.LevelBinding CreateBinding(LevelParameters parameters) =>
-        this.VmService.StateManager.CreateLevelBinding(parameters.Name, parameters.LevelType, parameters.ChannelNumbers, parameters.BackgroundColor, parameters.BarColor);
+        this.VmService.StateManager.CreateLevelBinding(parameters.Name, parameters.LevelType, parameters.ChannelNumbers, parameters.BackgroundColor, parameters.BarColor, parameters.NameColor);
 
     private void EnsureRegistered(VoiceMeeterStateManager.LevelBinding binding)
     {
@@ -302,7 +306,7 @@ public class LevelsCommand : ActionEditorCommand
     private static VoiceMeeterConfiguration TryGetConfig() =>
         Remote.Version == RunVoicemeeterParam.None ? null : VoiceMeeterHelper.Config;
 
-    private sealed record LevelParameters(String Name, LevelType LevelType, Int32[] ChannelNumbers, SKColor BackgroundColor, SKColor? BarColor);
+    private sealed record LevelParameters(String Name, LevelType LevelType, Int32[] ChannelNumbers, SKColor BackgroundColor, SKColor? BarColor, SKColor NameColor);
 
     private static LevelParameters GetParameters(ActionEditorActionParameters actionParameters)
     {
@@ -312,6 +316,7 @@ public class LevelsCommand : ActionEditorCommand
         actionParameters.TryGetString("channel_type", out var channelType);
         actionParameters.TryGetString("bgcolor", out var bgColor);
         actionParameters.TryGetString("fgcolor", out var fgColor);
+        actionParameters.TryGetString("textcolor", out var textColor);
 
         if (!Enum.TryParse<LevelType>(channelType?.Replace("type_", ""), out var levelType))
         {
@@ -348,6 +353,7 @@ public class LevelsCommand : ActionEditorCommand
             levelType,
             channelNumbers,
             SKColor.TryParse(bgColor, out var bg) ? bg : SKColors.Black,
-            SKColor.TryParse(fgColor, out var fg) ? fg : null);
+            SKColor.TryParse(fgColor, out var fg) ? fg : null,
+            SKColor.TryParse(textColor, out var text) ? text : SKColors.White);
     }
 }

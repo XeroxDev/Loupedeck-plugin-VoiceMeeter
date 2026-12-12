@@ -43,9 +43,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
 
         /// <summary>
         /// Renders the meter. <paramref name="barColor"/> overrides the green/yellow/red zones with one colour.
-        /// The name is drawn above the bars when given.
+        /// The name is drawn above the bars in <paramref name="nameColor"/> when given.
         /// </summary>
-        public static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 height, BitmapColor backgroundColor, BitmapColor? barColor)
+        public static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 height, BitmapColor backgroundColor, BitmapColor? barColor, BitmapColor nameColor)
         {
             using var builder = new BitmapBuilder(width, height);
             builder.Clear(backgroundColor);
@@ -53,7 +53,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
             var top = 0;
             if (!String.IsNullOrWhiteSpace(name))
             {
-                builder.DrawText(name, 0, 0, width, NameAreaHeight, BitmapColor.White, NameFontSize, 0, 0);
+                builder.DrawText(name, 0, 0, width, NameAreaHeight, nameColor, NameFontSize, 0, 0);
                 top = NameAreaHeight;
             }
 
