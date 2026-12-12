@@ -92,9 +92,9 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 
 **36. Add automated tests and a CI build** (4h)
 
-- There is no test project, and the only workflow (`draft-release.yml`) runs release-please without building
+- There is no test project. CI now builds, packages and scans every push and PR (see DEVELOPER.md), but has no tests to run
 - Start with logic that doesn't need VoiceMeeter: `ChannelName`, `LevelChannels`, the `LevelMeterRenderer` maths, Raw Command script building and `%toggle%` handling, state-key normalisation and the reconnect backoff
-- Add a `dotnet build` job on pull requests; the Loupedeck SDK reference (`PluginApi.dll`) has to be made available to the runner
+- Add a test step to `build.yml` once a test project exists
 
 ---
 

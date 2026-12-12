@@ -9,6 +9,8 @@
 - [Plugin Components](#plugin-components)
 - [Testing](#testing)
 - [Packaging](#packaging)
+- [Releasing](#releasing)
+- [Continuous integration](#continuous-integration)
 
 For class-level details, see [API.md](API.md). For the VoiceMeeter Remote API itself (DLL functions and parameter names), see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md).
 
@@ -254,9 +256,25 @@ logiplugintool install VoiceMeeterPlugin.lplug4
 
 The version appears in three places, which must match:
 
-- `src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj` (`AssemblyVersion`, `FileVersion`, `Version`, `PackageVersion`)
-- `src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml` (`version`)
+- `src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj` (`AssemblyVersion`, `FileVersion`, `Version`, `PackageVersion`, between the `x-release-please` markers)
+- `src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml` (`version`, on the line marked `# x-release-please-version`)
 - `.release-please-manifest.json`
+
+Don't change them by hand: release-please does it (see [Releasing](#releasing)).
+
+## Releasing
+
+Releases come from the **Release** workflow (`.github/workflows/release.yml`):
+
+1. On every push to `main`, release-please updates a release PR from the Conventional Commits since the last release. The PR bumps the version in all three places above and adds the new section to `CHANGELOG.md`, which is generated (and left out of the Markdown lint).
+2. Review the PR and merge it. release-please then creates the `vX.Y.Z` tag and a **draft** GitHub release whose notes are that changelog section.
+3. The same workflow run waits until Build and test and CodeQL have passed on the merged commit, checks the versions match the tag, builds and verifies `VoiceMeeterPlugin-X.Y.Z.lplug4` and attaches it to the draft. The build job has no write access; only the job that attaches the package does.
+4. Download the package from the draft, install it (`logiplugintool install` or double-click) and try it on a device.
+5. Publish the draft on GitHub.
+
+If a run fails after the tag exists for a reason outside the code (a flaky check, a runner or download failure), re-run the failed CI, then run the Release workflow by hand (**Actions > Release > Run workflow**) with the tag. It only builds the tagged commit, and only for a draft release, so it never touches a published one. If the tagged commit itself is broken, delete the draft and its tag and fix it on `main`; the fix goes out in the next release PR.
+
+The release PR is opened with the workflow's own token, so GitHub doesn't run CI on it; the gate in step 3 covers that. release-please needs **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests** turned on.
 
 ## Continuous integration
 
@@ -264,6 +282,7 @@ Every push to `main` and every pull request runs these GitHub Actions workflows:
 
 - **Build and test** (`build.yml`) - Installs Logi Options+ on the runner for `PluginApi.dll` (checking its Logitech signature), builds Release, fails on NuGet packages with known vulnerabilities, then packs and verifies the `.lplug4` and uploads it as a build artifact. It also fails if `PluginApi.dll` or `SkiaSharp.dll` ends up in the package: Logi Plugin Service supplies them at runtime.
 - **CodeQL** (`codeql.yml`) - Security and quality scan of the C# code and the workflows, also run weekly.
+- **Release** (`release.yml`, pushes to `main` only) - release-please, then the package build for each new release (see [Releasing](#releasing)).
 - **Markdown Lint** (`markdown-lint.yml`) - `rumdl check .` with the rules in `.markdownlint.json`. Run `rumdl fmt .` locally to fix most findings.
 
 Dependabot (`.github/dependabot.yml`) opens update PRs for NuGet packages and LogiPluginTool weekly, and for the workflows' actions monthly. Actions are pinned to commit SHAs. LogiPluginTool is pinned in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet logiplugintool ...`.
