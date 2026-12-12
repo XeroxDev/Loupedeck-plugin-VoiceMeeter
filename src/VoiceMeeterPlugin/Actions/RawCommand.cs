@@ -33,9 +33,13 @@ using SkiaSharp;
 public class RawCommand : MultistateActionEditorCommand
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.RawCommandBinding _binding;
-    private ActionEditorActionParameters _lastActionParameters;
+
+    // One action instance serves every Raw Command on the device, so each binding (by StateKey) keeps its own
+    // subscription and the action parameters of its button, which SetCurrentState needs. A binding whose button
+    // was edited or removed keeps its subscription until unload; it only costs an occasional extra redraw.
+    private readonly Dictionary<String, IDisposable> _subscriptions = new(StringComparer.Ordinal);
+    private readonly Dictionary<String, ActionEditorActionParameters> _actionParameters = new(StringComparer.Ordinal);
+    private readonly Object _subscriptionLock = new();
 
     public RawCommand()
     {
@@ -63,10 +67,15 @@ public class RawCommand : MultistateActionEditorCommand
 
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
+        lock (this._subscriptionLock)
         {
-            this._subscription.Dispose();
-            this._subscription = null;
+            foreach (var subscription in this._subscriptions.Values)
+            {
+                subscription?.Dispose();
+            }
+
+            this._subscriptions.Clear();
+            this._actionParameters.Clear();
         }
 
         return base.OnUnload();
@@ -90,8 +99,6 @@ public class RawCommand : MultistateActionEditorCommand
 
     protected override BitmapImage GetCommandImage(ActionEditorActionParameters actionParameters, Int32 stateIndex, Int32 imageWidth, Int32 imageHeight)
     {
-        this._lastActionParameters = actionParameters;
-
         (String Name, String Api, SKColor OnColor, SKColor OffColor) parameters;
         try
         {
@@ -103,14 +110,12 @@ public class RawCommand : MultistateActionEditorCommand
         }
 
         var binding = this.VmService.StateManager.CreateRawCommandBinding(parameters.Name, parameters.Api, parameters.OnColor, parameters.OffColor);
-        this.EnsureRegistered(binding);
+        this.EnsureRegistered(binding, actionParameters);
         return this.VmService.StateManager.GetRawCommandImage(binding);
     }
 
     protected override Boolean RunCommand(ActionEditorActionParameters actionParameters)
     {
-        this._lastActionParameters = actionParameters;
-
         (String Name, String Api, SKColor OnColor, SKColor OffColor) parameters;
         try
         {
@@ -122,7 +127,7 @@ public class RawCommand : MultistateActionEditorCommand
         }
 
         var binding = this.VmService.StateManager.CreateRawCommandBinding(parameters.Name, parameters.Api, parameters.OnColor, parameters.OffColor);
-        this.EnsureRegistered(binding);
+        this.EnsureRegistered(binding, actionParameters);
 
         try
         {
@@ -166,27 +171,44 @@ public class RawCommand : MultistateActionEditorCommand
         return true;
     }
 
-    private void EnsureRegistered(VoiceMeeterStateManager.RawCommandBinding binding)
+    private void EnsureRegistered(VoiceMeeterStateManager.RawCommandBinding binding, ActionEditorActionParameters actionParameters)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        lock (this._subscriptionLock)
         {
-            return;
-        }
-
-        this._binding = binding;
-        this.VmService.StateManager.RegisterRawCommandTarget(binding);
-
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () =>
-        {
-            var state = this.VmService.StateManager.GetRawCommandState(binding);
-            if (this._lastActionParameters != null)
+            this._actionParameters[binding.StateKey] = actionParameters;
+            if (this._subscriptions.ContainsKey(binding.StateKey))
             {
-                this.SetCurrentState(this._lastActionParameters, state ? 1 : 0);
+                return;
             }
 
-            this.ActionImageChanged();
-        });
+            // Reserve the key first: Subscribe() calls back straight away, and that calls into the SDK.
+            this._subscriptions[binding.StateKey] = null;
+        }
+
+        this.VmService.StateManager.RegisterRawCommandTarget(binding);
+        var subscription = this.VmService.StateManager.Subscribe(binding, () => this.OnStateChanged(binding));
+
+        lock (this._subscriptionLock)
+        {
+            this._subscriptions[binding.StateKey] = subscription;
+        }
+    }
+
+    private void OnStateChanged(VoiceMeeterStateManager.RawCommandBinding binding)
+    {
+        ActionEditorActionParameters actionParameters;
+        lock (this._subscriptionLock)
+        {
+            this._actionParameters.TryGetValue(binding.StateKey, out actionParameters);
+        }
+
+        if (actionParameters != null)
+        {
+            var state = this.VmService.StateManager.GetRawCommandState(binding);
+            this.SetCurrentState(actionParameters, state ? 1 : 0);
+        }
+
+        this.ActionImageChanged();
     }
 
     private static (String Name, String Api, SKColor OnColor, SKColor OffColor) GetParameters(ActionEditorActionParameters actionParameters)

@@ -35,8 +35,12 @@ using SkiaSharp;
 public class RawAdjustment : ActionEditorAdjustment
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.RawAdjustmentBinding _binding;
+
+    // One action instance serves every Raw Adjustment on the device, so subscriptions are kept per binding
+    // StateKey. A binding whose button was edited or removed keeps its subscription until unload; it only costs
+    // an occasional extra redraw.
+    private readonly Dictionary<String, IDisposable> _subscriptions = new(StringComparer.Ordinal);
+    private readonly Object _subscriptionLock = new();
 
     public RawAdjustment() : base(false)
     {
@@ -72,10 +76,14 @@ public class RawAdjustment : ActionEditorAdjustment
 
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
+        lock (this._subscriptionLock)
         {
-            this._subscription.Dispose();
-            this._subscription = null;
+            foreach (var subscription in this._subscriptions.Values)
+            {
+                subscription?.Dispose();
+            }
+
+            this._subscriptions.Clear();
         }
 
         return base.OnUnload();
@@ -135,16 +143,24 @@ public class RawAdjustment : ActionEditorAdjustment
 
     private void EnsureRegistered(VoiceMeeterStateManager.RawAdjustmentBinding binding)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        lock (this._subscriptionLock)
         {
-            return;
+            if (this._subscriptions.ContainsKey(binding.StateKey))
+            {
+                return;
+            }
+
+            // Reserve the key first: Subscribe() calls back straight away, and that calls into the SDK.
+            this._subscriptions[binding.StateKey] = null;
         }
 
-        this._binding = binding;
         this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
+        var subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged());
 
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged());
+        lock (this._subscriptionLock)
+        {
+            this._subscriptions[binding.StateKey] = subscription;
+        }
     }
 
     private static Tuple<String, String, Single, Int32, Int32, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)
