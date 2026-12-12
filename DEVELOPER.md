@@ -258,6 +258,16 @@ The version appears in three places, which must match:
 - `src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml` (`version`)
 - `.release-please-manifest.json`
 
+## Continuous integration
+
+Every push to `main` and every pull request runs these GitHub Actions workflows:
+
+- **Build and test** (`build.yml`) - Installs Logi Options+ on the runner for `PluginApi.dll` (checking its Logitech signature), builds Release, fails on NuGet packages with known vulnerabilities, then packs and verifies the `.lplug4` and uploads it as a build artifact. It also fails if `PluginApi.dll` or `SkiaSharp.dll` ends up in the package: Logi Plugin Service supplies them at runtime.
+- **CodeQL** (`codeql.yml`) - Security and quality scan of the C# code and the workflows, also run weekly.
+- **Markdown Lint** (`markdown-lint.yml`) - `rumdl check .` with the rules in `.markdownlint.json`. Run `rumdl fmt .` locally to fix most findings.
+
+Dependabot (`.github/dependabot.yml`) opens update PRs for NuGet packages and LogiPluginTool weekly, and for the workflows' actions monthly. Actions are pinned to commit SHAs. LogiPluginTool is pinned in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet logiplugintool ...`.
+
 ## Supported Devices
 
 Currently supports:
