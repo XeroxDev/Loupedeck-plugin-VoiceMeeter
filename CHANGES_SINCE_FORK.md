@@ -1,6 +1,6 @@
 # Changes Since Fork
 
-This fork ([mrnil/Loupedeck-plugin-VoiceMeeter](https://github.com/mrnil/Loupedeck-plugin-VoiceMeeter)) branched from [XeroxDev/Loupedeck-plugin-VoiceMeeter](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter) at upstream **v4.1.0** (commit `82c13aa`, "ci: ignore release prs"). This document covers everything that has changed since then: the fork's own work, the upstream v4.2.0 release merged into it, and work done after that merge.
+This fork ([furtiveloki/Loupedeck-plugin-VoiceMeeter](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter)) branched from [XeroxDev/Loupedeck-plugin-VoiceMeeter](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter) at upstream **v4.1.0** (commit `82c13aa`, "ci: ignore release prs"). This document covers everything that has changed since then: the fork's own work, the upstream v4.2.0 release merged into it, and work done after that merge.
 
 For the current state of individual code-review items, see [RECOMMENDATIONS.md](RECOMMENDATIONS.md). For architecture and API details, see [DEVELOPER.md](DEVELOPER.md) and [API.md](API.md).
 
