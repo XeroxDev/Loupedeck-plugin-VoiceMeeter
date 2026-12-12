@@ -180,7 +180,7 @@ jobs:
 
           if (-not (Select-String -Path CHANGELOG.md -SimpleMatch "## [$v]" -Quiet)) { throw "CHANGELOG.md has no ## [$v] entry" }
 
-      # The plugin targets .NET 8; LogiPluginTool is a .NET 8 tool pinned with rollForward off
+      # .NET 10 builds the plugin; LogiPluginTool is a .NET 8 tool pinned with rollForward off
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
