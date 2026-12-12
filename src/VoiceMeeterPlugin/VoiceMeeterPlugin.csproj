@@ -29,9 +29,12 @@
   <ItemGroup>
     <Reference Include="PluginApi">
       <HintPath>$(PluginApiDir)PluginApi.dll</HintPath>
+      <!-- Logi Plugin Service supplies PluginApi.dll and SkiaSharp.dll at runtime; PluginApi.dll is Logitech's proprietary binary, so neither may be copied into the output or the .lplug4 -->
+      <Private>false</Private>
     </Reference>
     <Reference Include="SkiaSharp">
       <HintPath >$(PluginApiDir)SkiaSharp.dll</HintPath>
+      <Private>false</Private>
     </Reference>
   </ItemGroup>
 
