@@ -10,6 +10,7 @@
       "force-tag-creation": true,
       "prerelease": false,
       "include-component-in-tag": false,
+      "release-as": "5.1.0",
       "extra-files": [
         "src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj",
         "src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml"
