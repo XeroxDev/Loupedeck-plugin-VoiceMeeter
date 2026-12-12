@@ -1,0 +1,38 @@
+version: 2
+updates:
+  # The plugin's NuGet packages. "/src" holds the .sln, which lists the project
+  - package-ecosystem: "nuget"
+    directory: "/src"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+
+  # .NET tools in dotnet-tools.json (LogiPluginTool, used by build.yml)
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    allow:
+      - dependency-name: "LogiPluginTool"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+
+  # Workflows pin actions to commit SHAs with the version in a comment; Dependabot
+  # bumps both. "/" covers .github/workflows; the glob covers the local composite actions.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/*"
+    schedule:
+      interval: "monthly"
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+      include: "scope"
