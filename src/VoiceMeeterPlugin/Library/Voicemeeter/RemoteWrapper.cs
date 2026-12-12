@@ -56,6 +56,19 @@
         }
 
 
+        /// <summary>
+        /// Logs out and in again as one step, so no other call runs in between and sees "not logged in".
+        /// Returns the login result.
+        /// </summary>
+        internal static Int32 Relogin()
+        {
+            lock (Sync)
+            {
+                Logout();
+                return LoginVoicemeeter();
+            }
+        }
+
         internal static Int32 InternalRunVoicemeeter(Int32 voicemeterType)
         {
             lock (Sync)
