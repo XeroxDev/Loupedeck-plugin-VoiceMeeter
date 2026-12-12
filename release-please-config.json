@@ -1,4 +1,5 @@
 {
+  "bootstrap-sha": "de51ba337186eedb42715ed9bd2ea116ba845940",
   "packages": {
     ".": {
       "package-name": "VoiceMeeterPlugin",
