@@ -107,13 +107,20 @@ Strip[3].Gain = -10
 
 #### Button state
 
-The button shows **On** when the parameter is 1 and **Off** otherwise. For a script, it follows the parameter in the **first** command. Put the parameter you want to see on the button first.
+For a single parameter, the button shows **On** when the parameter is 1 and **Off** otherwise.
+
+A script button shows **On** while Voicemeeter matches the script:
+
+- Every assignment whose parameter can be read back must currently hold the assigned value.
+- `%toggle%` counts as "is 1".
+- Assignments that can't be read back (e.g. `Command.Preset[0].Recall = 1`) or that assign text are ignored.
+- If nothing is left to check, the button has no state and works as a plain trigger.
 
 #### Things to know
 
 - `%toggle%` only works on parameters that can be read and are 0 or 1 (mute, solo, A1–A5, B1–B3, mono and so on). If any `%toggle%` in a script can't be read, none of the script runs.
 - Every `%toggle%` uses the value from before the script starts. Toggling the same parameter twice in one script sets it to the same value twice; it doesn't switch back.
-- Commas always split commands, so values can't contain commas. For example, `Strip[0].Label = "Mic, USB"` won't work.
+- Commas inside quoted text don't split commands, so `Strip[0].Label = "Mic, USB"` works.
 
 ## 6. How to contribute?
 

@@ -173,7 +173,7 @@ Toggles any VoiceMeeter parameter, or runs a VoiceMeeter script.
 **`api` field:**
 
 - A single parameter (e.g. `Strip[0].Mute`) - toggles it between 0 and 1. If the parameter can't be read back (write-only commands), it is set to 1.
-- A script (contains `=` or `;`), e.g. `Strip[0].Mute = %toggle%; Bus[0].Mono = 1` - commands can be separated by `;`, `,` or new lines, and all run in one `Remote.SetParameters` call. `%toggle%` is replaced with the inverse of the parameter's current value. The button's on/off state follows the first command's target.
+- A script (contains `=` or `;`), e.g. `Strip[0].Mute = %toggle%; Bus[0].Mono = 1` - commands can be separated by `;`, `,` or new lines, and all run in one `Remote.SetParameters` call. Commas inside quoted text don't split. `%toggle%` is replaced with the inverse of the parameter's current value. The button is on while Voicemeeter matches the script: every readable numeric assignment holds its value (`%toggle%` counts as 1); with no readable assignment the script has no state. Parsing and these rules live in `Library/Voicemeeter/RawScript`.
 
 ### RawAdjustment
 

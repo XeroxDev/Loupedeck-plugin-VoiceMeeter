@@ -22,8 +22,6 @@
 
 namespace Loupedeck.VoiceMeeterPlugin.Actions;
 
-using System.Text.RegularExpressions;
-
 using Helpers;
 
 using Library.Voicemeeter;
@@ -128,15 +126,19 @@ public class RawCommand : MultistateActionEditorCommand
 
         try
         {
-            if (IsScript(binding.Api))
+            if (RawScript.IsScript(binding.Api))
             {
-                var script = BuildScript(binding.Api);
+                var script = RawScript.Build(binding.Api, ReadParameter);
                 Remote.SetParameters(script);
 
-                if (Remote.TryGetBooleanParameter(binding.Target, out var stateTarget))
+                // Voicemeeter applies scripts asynchronously: reading the values back right away often still
+                // returns the old ones, and the button flashed back until the next refresh. Derive the state from
+                // what the script assigns instead; a script without readable assignments has no state.
+                var expected = RawScript.ExpectedAfterRun(binding.Api, script, ReadParameter);
+                if (expected.HasValue)
                 {
-                    this.VmService.StateManager.UpdateRawCommandState(binding, stateTarget);
-                    this.SetCurrentState(actionParameters, stateTarget ? 1 : 0);
+                    this.VmService.StateManager.UpdateRawCommandState(binding, expected.Value);
+                    this.SetCurrentState(actionParameters, expected.Value ? 1 : 0);
                 }
             }
             else
@@ -201,51 +203,5 @@ public class RawCommand : MultistateActionEditorCommand
             SKColor.TryParse(offColor, out var off) ? off : ColorHelper.Inactive);
     }
 
-    private static Boolean IsScript(String api) =>
-        api?.Contains("=") == true || api?.Contains(";") == true;
-
-    private static String BuildScript(String api)
-    {
-        var commands = Regex.Split(api, @"[;\r\n,]");
-        for (var i = 0; i < commands.Length; i++)
-        {
-            commands[i] = BuildCommand(commands[i]);
-        }
-
-        return String.Join(";", commands);
-    }
-
-    private static String BuildCommand(String command)
-    {
-        var trimmedCommand = command.Trim();
-        if (String.IsNullOrWhiteSpace(trimmedCommand))
-        {
-            return trimmedCommand;
-        }
-
-        if (!trimmedCommand.Contains("%toggle%"))
-        {
-            return trimmedCommand;
-        }
-
-        if (!Remote.TryGetBooleanParameter(GetCommandTarget(trimmedCommand), out var currentValue))
-        {
-            throw new InvalidOperationException($"The command '{trimmedCommand}' cannot be toggled.");
-        }
-
-        return trimmedCommand.Replace("%toggle%", currentValue ? "0" : "1");
-    }
-
-    private static String GetCommandTarget(String command)
-    {
-        if (String.IsNullOrWhiteSpace(command))
-        {
-            return null;
-        }
-
-        var assignmentIndex = command.IndexOf('=');
-        return assignmentIndex >= 0
-            ? command.Substring(0, assignmentIndex).Trim()
-            : command.Trim();
-    }
+    private static Boolean ReadParameter(String parameter, out Single value) => Remote.TryGetParameter(parameter, out value);
 }
