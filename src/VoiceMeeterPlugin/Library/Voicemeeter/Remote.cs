@@ -28,7 +28,8 @@
         /// <returns></returns>
         public static String GetTextParameter(String parameter)
         {
-            var buffer = new StringBuilder(255);
+            // VBVMR_GetParameterStringW writes up to 512 wide chars; a smaller buffer gets overrun.
+            var buffer = new StringBuilder(RemoteWrapper.StringParameterLength);
             var code = RemoteWrapper.InternalGetParameterW(parameter, buffer);
             return code == 0 ? buffer.ToString() : null;
         }
