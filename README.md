@@ -122,6 +122,12 @@ A script button shows **On** while Voicemeeter matches the script:
 - Every `%toggle%` uses the value from before the script starts. Toggling the same parameter twice in one script sets it to the same value twice; it doesn't switch back.
 - Commas inside quoted text don't split commands, so `Strip[0].Label = "Mic, USB"` works.
 
+### 5.3 Known limitations
+
+- **Smaller images on named actions.** Actions you create from a template with a **Display Name** (Raw Command, Level Display, ...) get a layout from Loupedeck with the image above the name, so the image is drawn smaller than on the built-in actions. The plugin can't change that layout. Leaving the name empty makes the image fill the button, but then the action has no name in the list.
+- **Custom icons stop live updates.** Saving an action in Loupedeck's icon editor replaces the live image (state, meter, ...) with a static picture.
+- **Voicemeeter client slots.** Voicemeeter accepts a limited number of remote clients (the "R" indicators). Apps that crash or get killed keep their slot until Voicemeeter restarts. If Voicemeeter drops the plugin's session, the plugin notices and logs in again on its own.
+
 ## 6. How to contribute?
 
 Just fork the repository and create PR's.
