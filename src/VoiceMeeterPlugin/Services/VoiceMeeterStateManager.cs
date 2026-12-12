@@ -908,8 +908,13 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(RawCommandBinding binding) => binding == null ? null : this.GetRawCommandImage(binding.StateKey);
 
-        public BitmapImage GetRawAdjustmentImage(String key)
+        /// <summary>
+        /// Renders a Raw Adjustment at <paramref name="dim"/> pixels square (the button's size; clamped to 16-256),
+        /// so it isn't scaled up from a small image.
+        /// </summary>
+        public BitmapImage GetRawAdjustmentImage(String key, Int32 dim = DefaultRawAdjustmentDimension)
         {
+            dim = Math.Clamp(dim, 16, 256);
             lock (this._gate)
             {
                 if (!this._rawAdjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -918,8 +923,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 var rounded = (Single)Math.Round(snapshot.Value, GetDecimalPlaces(snapshot.Steps));
-                return snapshot.GetOrRenderImage("default", () => DrawingHelper.DrawVolumeBar(
-                    PluginImageSize.Width60,
+                return snapshot.GetOrRenderImage(dim.ToString(CultureInfo.InvariantCulture), () => DrawingHelper.DrawVolumeBar(
+                    dim,
                     snapshot.BackgroundColor.ToBitmapColor(),
                     snapshot.ForegroundColor.ToBitmapColor(),
                     rounded,
@@ -931,7 +936,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey);
+        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding, Int32 dim = DefaultRawAdjustmentDimension) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey, dim);
+
+        // The size Raw Adjustments were always drawn at (PluginImageSize.Width60)
+        private const Int32 DefaultRawAdjustmentDimension = 50;
 
         public Single GetRawAdjustmentValue(String key)
         {

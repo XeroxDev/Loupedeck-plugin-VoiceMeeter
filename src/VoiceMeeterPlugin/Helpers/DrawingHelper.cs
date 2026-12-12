@@ -66,8 +66,11 @@
         }
 
         public static BitmapImage DrawVolumeBar(PluginImageSize imageSize, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
+            => DrawVolumeBar(imageSize.GetDimension(), backgroundColor, foregroundColor, currentValue, minValue, maxValue, scaleFactor, cmd, name, drawValue);
+
+        /// <summary>Draws the volume bar on a <paramref name="dim"/> x <paramref name="dim"/> pixel image.</summary>
+        public static BitmapImage DrawVolumeBar(Int32 dim, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
         {
-            var dim = imageSize.GetDimension();
             var percentage = (currentValue - minValue) / (maxValue - minValue);
             var height = (Int32)(dim * 0.9);
             var width = (Int32)(dim * 0.6);
