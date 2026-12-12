@@ -4,11 +4,9 @@ All notable changes to this project will be documented in this file. See [standa
 
 ## [4.2.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.1.0...v4.2.0) (2026-07-05)
 
-
 ### Features
 
 * **raw-command:** support raw scripts, toggles, and multi-actions ([59f09f1](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/59f09f1885d3cad0a399629aa06fbc244538ac16))
-
 
 ### Bug Fixes
 
@@ -26,23 +24,19 @@ All notable changes to this project will be documented in this file. See [standa
 * support multi-command scripts with comma, semicolon, and newline separators ([4abefb1](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/4abefb1c5f54912d4dff23081e41f6f6da920af5))
 * tighten raw action validation and lifecycle ([7709e0c](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/7709e0cb9e37a4cd4588b6d2641637fd4fcf475f))
 
-
 ### Performance Improvements
 
 * update render frequency to increase performance ([41e8747](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/41e87475c486d43ee429b1218e8f535d2116f2c4))
 
 ## [4.1.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.0.1...v4.1.0) (2025-03-25)
 
-
 ### Features
 
 * add level meters display ([dd016ef](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/dd016ef4a85bab7c459b566ec7abdac6b90f12ba))
 
-
 ### Bug Fixes
 
 * actions don't get loaded due to api changes ([a9de069](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/a9de0693930b7d4339fa518e7f2623b427f53efe))
-
 
 ### Performance Improvements
 
@@ -50,13 +44,11 @@ All notable changes to this project will be documented in this file. See [standa
 
 ## [4.0.1](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.0.0...v4.0.1) (2024-10-03)
 
-
 ### Bug Fixes
 
 * raw command doesn't update from outside sources ([72cb55f](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/72cb55fa810c037d6c1ad2af794e6a4e15665c9a))
 
 ## [4.0.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v3.0.0...v4.0.0) (2024-09-28)
-
 
 ### ⚠ BREAKING CHANGES
 
@@ -71,42 +63,41 @@ All notable changes to this project will be documented in this file. See [standa
 
 ### BREAKING CHANGE
 
-- Due to the structure change, all actions have to be added again. We're sorry for
+* Due to the structure change, all actions have to be added again. We're sorry for
 the inconvenience!
 
 ### Feat
 
-- add multi-state possibility
-- remoddeled volume bar
-- add command name to the bottom of adjustment bars
-- add bus sel command
-- named adjustment commands with mute indicator
-- Load command support (#13)
-- Pan_x, Pan_y adjustment support (#11)
+* add multi-state possibility
+* remoddeled volume bar
+* add command name to the bottom of adjustment bars
+* add bus sel command
+* named adjustment commands with mute indicator
+* Load command support (#13)
+* Pan_x, Pan_y adjustment support (#11)
 
 ### Fix
 
-- volume bar just shows 'Gain'
-- strips/buses recognition breaks due to faulty characters
-- Fix a bug that could cause InvalidOperationException in foreach statements. (#14)
-- give every icon the right number (#10)
+* volume bar just shows 'Gain'
+* strips/buses recognition breaks due to faulty characters
+* Fix a bug that could cause InvalidOperationException in foreach statements. (#14)
+* give every icon the right number (#10)
 
 ### Refactor
 
-- replace fontSize with cmdSize
-- update plugin to latest structure
-- change volume bar text to be at the top
-- replace .Drawings with SkiaSharp
+* replace fontSize with cmdSize
+* update plugin to latest structure
+* change volume bar text to be at the top
+* replace .Drawings with SkiaSharp
 
 ## v2.0.1 (2022-05-16)
 
 ### Fix
 
-- give every icon the right color
-- icons update again
+* give every icon the right color
+* icons update again
 
 ## [2.0.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v1.0.0...v2.0.0) (2022-04-04)
-
 
 ### ⚠ BREAKING CHANGES
 
@@ -118,7 +109,6 @@ the inconvenience!
 * min / max value limiting for encoders ([#8](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/issues/8)) ([c8df8d8](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/c8df8d8d56dc11053ad03e8170c53b947ce7ade0))
 * only trigger updates for the specific values that change ([#6](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/issues/6)) ([36d2476](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/36d2476dfcfa316b7afcd5ecb1d9c65b6311da40))
 * the icons are reflecting now the color scheme from VoiceMeeter ([8246d01](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/commit/8246d01050efcc10699bf25b75a56f7340462631))
-
 
 ### Bug Fixes
 

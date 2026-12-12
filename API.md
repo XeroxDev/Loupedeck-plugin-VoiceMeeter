@@ -5,6 +5,7 @@ Reference for the plugin's internal classes. For architecture and how-to guides,
 ## Core Classes
 
 ### VoiceMeeterPlugin
+
 Main plugin class.
 
 ```csharp
@@ -12,10 +13,12 @@ public class VoiceMeeterPlugin : Plugin
 ```
 
 **Properties:**
+
 - `UsesApplicationApiOnly` - `true` (API-only plugin)
 - `HasNoApplication` - `false` (application plugin, linked to VoiceMeeter through `VoiceMeeterApplication`)
 
 **Methods:**
+
 - `VoiceMeeterPlugin()` - Initializes `PluginLog` and `PluginResources`
 - `Load()` - Empty; the connection is started by `VoiceMeeterApplication`
 - `Unload()` - Calls `VoiceMeeterService.Instance.StopService()`, then logs out of the VoiceMeeter Remote API
@@ -23,6 +26,7 @@ public class VoiceMeeterPlugin : Plugin
 ---
 
 ### VoiceMeeterApplication
+
 Links the plugin to the VoiceMeeter application and starts the connection.
 
 ```csharp
@@ -30,9 +34,11 @@ public class VoiceMeeterApplication : ClientApplication
 ```
 
 **Constructor:**
+
 - Calls `VoiceMeeterService.Instance.StartService(this)` and waits for it. This makes one connection attempt (it does not launch VoiceMeeter), then hands off to a background reconnect loop, so it returns quickly whether or not VoiceMeeter is running.
 
 **Methods:**
+
 - `GetProcessName()` - Returns `"voicemeeter"`
 - `GetApplicationStatus()` - Returns `ClientApplicationStatus.Unknown`
 - `IsProcessNameSupported(String processName)` - `true` if the process name contains any of: `voicemeeter`, `voicemeeter_x64`, `voicemeeterpro`, `voicemeeterpro_x64`, `voicemeeter8`, `voicemeeter8x64`
@@ -44,6 +50,7 @@ public class VoiceMeeterApplication : ClientApplication
 All three base classes are `abstract`. Concrete actions must be `public` and non-abstract to be discovered by the Loupedeck service. All base classes set `IsWidget = true`.
 
 ### SingleBaseCommand
+
 Base for simple push buttons that run a single action.
 
 ```csharp
@@ -54,18 +61,21 @@ public abstract class SingleBaseCommand : PluginDynamicCommand
 ```
 
 **Parameters:**
+
 - `actionName` - Display name shown on the device
 - `description` - Description in the configuration UI
 - `groupName` - Group in the action list (e.g. `"Special"`)
 - `action` - Delegate run when the button is pressed
 
 **Behaviour:**
+
 - `GetCommandImage` - Draws the display name on the inactive colour
 - `RunCommand` - Invokes `action`
 
 ---
 
 ### BooleanBaseCommand
+
 Base for on/off toggles such as Mute, Solo, A1–A5 and B1–B3.
 
 ```csharp
@@ -76,11 +86,13 @@ public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
 ```
 
 **Parameters:**
+
 - `isStrip` - `true` for `Strip[n]` parameters, `false` for `Bus[n]` parameters
 - `activeColor` - Background when on (default `ColorHelper.Active`)
 - `inactiveColor` - Background when off (default `ColorHelper.Inactive`)
 
 **Methods:**
+
 - `CreateCommands(Int32 stripCount, String cmd, Int32 offset, String displayName = null)` - One toggle per channel, controlling `Strip[i + offset].{cmd}` (or `Bus[...]`)
 - `CreateCommands(Int32 stripCount, String cmd, Int32 specialCount, Int32 offset, String displayName = null)` - `specialCount` toggles per channel, controlling `Strip[i + offset].{cmd}{1..specialCount}` or `Bus[...]` (used for numbered parameters such as `A1`–`A5`)
 
@@ -89,6 +101,7 @@ public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
 **States:** `Off` (0), `On` (1)
 
 **Behaviour:**
+
 - `OnLoad` / `OnUnload` - Subscribe to / unsubscribe from state-manager change callbacks
 - `RunCommand` - Inverts the cached state, writes it to VoiceMeeter and updates the cache
 - `GetCommandImage` / `GetCommandDisplayName` - Read from the state manager's cache
@@ -98,6 +111,7 @@ public abstract class BooleanBaseCommand : PluginMultistateDynamicCommand
 ---
 
 ### SingleBaseAdjustment
+
 Base for dial adjustments such as Gain, Pan, Comp and Gate.
 
 ```csharp
@@ -108,15 +122,18 @@ public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
 ```
 
 **Parameters:**
+
 - `hasRestart` - Passed to `PluginDynamicAdjustment`; when `true`, pressing the dial resets the value to 0
 - `isStrip` - `true` for `Strip[n]`, `false` for `Bus[n]`
 - `minValue` / `maxValue` - Range in dial steps (after scaling). Use the constants in `Helpers/AdjustmentLimits`; the default is VoiceMeeter's 0..10 knob range
 - `scaleFactor` - Dial steps per VoiceMeeter unit. VoiceMeeter value = dial value / `scaleFactor` (e.g. Pan uses `-5..5` with `scaleFactor: 10` for `-0.5..0.5`)
 
 **Methods:**
+
 - `CreateCommands(Int32 stripCount, String cmd, Int32 offset, String displayName = null)` - One adjustment per channel, controlling `Strip[i + offset].{cmd}` (or `Bus[...]`)
 
 **Behaviour:**
+
 - `ApplyAdjustment` - Adds the dial delta to the exact cached value (so a fractional value such as -12.5 dB steps to -11.5), clamps it to `minValue..maxValue` and writes it to VoiceMeeter
 - `RunCommand` - Sets the parameter to 0
 - `GetAdjustmentImage` - Volume bar from the state manager. Background is grey when the channel is muted, red when the value is above 0, otherwise green for strips and grey for buses. Values are shown rounded to 2 decimal places.
@@ -126,6 +143,7 @@ public abstract class SingleBaseAdjustment : PluginDynamicAdjustment
 ---
 
 ### Channel names
+
 Every strip and bus is named by `Helpers/ChannelName`, built from its fixed VoiceMeeter identity plus the user's label from VoiceMeeter (`Strip[i].Label` / `Bus[i].Label`), if there is one:
 
 | Channel | Kind | Id |
@@ -147,25 +165,31 @@ A label that is empty or only repeats the id is ignored. Channel indexes are abs
 These actions are configured in the Loupedeck action editor rather than created per channel.
 
 ### RawCommand
+
 Toggles any VoiceMeeter parameter, or runs a VoiceMeeter script.
 
 **Editor fields:** `name` (required), `api` (required), `oncolor`, `offcolor`
 
 **`api` field:**
+
 - A single parameter (e.g. `Strip[0].Mute`) - toggles it between 0 and 1. If the parameter can't be read back (write-only commands), it is set to 1.
 - A script (contains `=` or `;`), e.g. `Strip[0].Mute = %toggle%; Bus[0].Mono = 1` - commands can be separated by `;`, `,` or new lines, and all run in one `Remote.SetParameters` call. `%toggle%` is replaced with the inverse of the parameter's current value. The button's on/off state follows the first command's target.
 
 ### RawAdjustment
+
 Adjusts any numeric VoiceMeeter parameter with a dial.
 
 **Editor fields:** `name`, `api`, `steps`, `min`, `max` (all required), `bgcolor`, `fgcolor`
+
 - `steps` - Amount per dial step; decimals allowed (e.g. `0.5`)
 - `min` / `max` - Whole numbers only
 
 ### LevelsCommand ("Level Display")
+
 Shows a live stereo level meter for a strip or bus: one bar for the left channel and one for the right, with the name above them. Drawn by `Helpers/LevelMeterRenderer` (see below).
 
 **Editor fields:** `name` (required), `channel_preset` (required), `channel_number`, `channel_type` (required), `bgcolor`, `fgcolor`
+
 - `channel_preset` - Any strip or bus on the detected edition, named like the action groups (e.g. `Physical In · In 1`, `Physical Out · A2`), or `Custom` to meter the single channel `channel_number` (0–99). Channel numbers come from `Helpers/LevelChannels` (see below).
 - `channel_type` - `PreFaderInput`, `PostFaderInput`, `PostMuteInput` or `Output`. Bus presets always use `Output`; strip presets use `PostFaderInput` if `Output` is selected. `Custom` uses the type as selected.
 - `bgcolor` - Background colour; black if empty
@@ -176,10 +200,12 @@ Preset ids are `preset_strip1`, `preset_vaio`, `preset_a1`, `preset_b1` and so o
 The action's display name is the name plus the louder channel in dB (e.g. `Mic - -18 dB`, or `Mic - silent`).
 
 **Redrawing:** one command instance serves every Level Display button, and an action-editor command can only redraw all of its buttons at once (`ActionImageChanged()`). Each button's binding has its own subscription, kept until unload. A level change only marks the meters dirty, and a timer redraws them at most every 66 ms (about 15 fps), however often levels change. Diagnostics:
+
 - A warning, at most every 30 s, when a meter was on screen and the host hasn't asked for images 1 s after a redraw request.
 - An Info heartbeat every 5 minutes: bindings, redraws requested, images served, slow redraws, and the worst redraw latency.
 
 ### LoadCommand
+
 Loads a VoiceMeeter settings file. It is a profile action that asks for a path.
 
 ---
@@ -187,6 +213,7 @@ Loads a VoiceMeeter settings file. It is a profile action that asks for a path.
 ## Services
 
 ### VoiceMeeterService
+
 Singleton entry point. It forwards everything to its `VoiceMeeterStateManager`.
 
 ```csharp
@@ -194,17 +221,20 @@ public sealed class VoiceMeeterService
 ```
 
 **Properties:**
+
 - `Instance` - Singleton instance
 - `StateManager` - The shared `VoiceMeeterStateManager`
 - `Connected` - Same as `StateManager.Connected`
 
 **Methods:**
+
 - `Task StartService(ClientApplication application)` - Calls `StateManager.StartAsync`
 - `void StopService()` - Calls `StateManager.Stop`
 
 ---
 
 ### VoiceMeeterStateManager
+
 Owns the VoiceMeeter connection, polling, a cache of every bound parameter, and the rendered button images. Actions don't talk to the pollers directly.
 
 ```csharp
@@ -212,12 +242,14 @@ public sealed class VoiceMeeterStateManager : IDisposable
 ```
 
 **Connection:**
+
 - `Boolean Connected`
 - `Task StartAsync(ClientApplication application)` - Makes one connection attempt, then starts the background reconnect loop
 - `void Stop()` - Stops reconnecting, disconnects, clears all callbacks and cached state
 - `void Dispose()` - Same as `Stop()`; later connection attempts are ignored
 
 **Reconnect behaviour:**
+
 - While disconnected, retries after 1 s, doubling the wait up to 10 s
 - The wait only resets to 1 s after a session that stayed connected for at least 10 s, so a connection that drops straight after connecting can't cause a tight reconnect loop. Reconnect signals raised while waiting are absorbed rather than triggering an immediate retry.
 - While connected, a negative result from the parameter poller counts as a failure. After 3 failures in a row the session is dropped and the reconnect loop starts. Failures during the first 5 s after connecting are ignored.
@@ -237,6 +269,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 | `LevelBinding` | `CreateLevelBinding(...)` | `LevelsCommand` |
 
 **Typical use from an action:**
+
 1. `Create*Binding(...)` - Build the binding
 2. `Register*Target(binding)` - Start tracking it. Reads the current value under the state lock and notifies subscribers if it changed. Level bindings also add their channels to the `Levels` poller. Each method also has an overload taking the state key and the binding's fields separately.
 3. `Subscribe(binding, callback)` (or `Subscribe(String key, Action callback)`) - Get a callback when its cached state changes, and once straight away if it is already cached; dispose the result in `OnUnload`
@@ -256,6 +289,7 @@ public sealed class VoiceMeeterStateManager : IDisposable
 **Snapshot types:** `ChannelSnapshot` (`Label`, `Value`, `IsMuted`, `IsOn`; booleans and adjustments), `RawCommandSnapshot`, `RawAdjustmentSnapshot` and `LevelSnapshot` (`Values` per channel). All derive from `CachedSnapshot`, which holds the `Key` and the rendered images. Treat snapshots as read-only; change state through `Update*State`.
 
 **Other:**
+
 - `String GetChannelGroupName(Boolean isStrip, Int32 channelIndex)` - See [Channel names](#channel-names)
 
 Images are rendered when the cached state changes and reused until it changes again. Every `Get*Image` returns a copy of the cached image (`CachedSnapshot.GetOrRenderImage`), so callers can't affect the cache.
@@ -265,6 +299,7 @@ Images are rendered when the cached state changes and reused until it changes ag
 ## Library Classes
 
 ### Remote
+
 Static wrapper for the VoiceMeeter Remote API (`VoicemeeterRemote64.dll`).
 
 ```csharp
@@ -272,6 +307,7 @@ public static class Remote
 ```
 
 **Connection:**
+
 ```csharp
 Task<IDisposable> Initialize(RunVoicemeeterParam voicemeeterType, ClientApplication application) // detects the installed edition, loads the DLL, logs in, then switches to the running edition; null if VoiceMeeter is unavailable
 Task<Boolean> Login(RunVoicemeeterParam voicemeeterType, Boolean startIfMissing = true)
@@ -286,6 +322,7 @@ RunVoicemeeterParam Version { get; set; } // edition in use
 `Login` keeps one remote session open. If VoiceMeeter isn't running, the DLL still opens a session and attaches once VoiceMeeter starts, so later calls only check `IsServerAvailable()` instead of logging in again. An unexpected "already logged in" response logs out and retries once. Always close the session with `Remote.Logout()`.
 
 **Parameters:**
+
 ```csharp
 Single GetParameter(String parameter)
 Boolean TryGetBooleanParameter(String parameter, out Boolean value) // reads a 0/1 parameter without reporting an error; false if unreadable
@@ -297,11 +334,13 @@ Int32 IsParametersDirty()            // > 0 changed, 0 unchanged, < 0 error; an 
 ```
 
 **Levels:**
+
 ```csharp
 Single GetLevel(LevelType type, Int32 channel)
 ```
 
 **Commands:**
+
 ```csharp
 void Start(RunVoicemeeterParam type)  // launch VoiceMeeter
 void Show()
@@ -314,6 +353,7 @@ void Save(String configurationFileName)
 ```
 
 **Parameter examples:**
+
 - `Strip[0].Gain` - Gain in dB (-60 to 12)
 - `Strip[0].Mute`, `Strip[0].Solo`, `Strip[0].A1` - 0 or 1
 - `Strip[0].Label`, `Bus[0].Label` - Text
@@ -324,6 +364,7 @@ For every DLL function and parameter name, see [VOICEMEETER_REMOTE_API.md](VOICE
 ---
 
 ### Parameters
+
 Polls `Remote.IsParametersDirty()` every 50 ms and publishes any non-zero result. Built from Rx operators (`Interval`, `Where`, `Publish().RefCount()`): polling runs while at least one observer is subscribed and stops for good on `Dispose()`.
 
 ```csharp
@@ -331,9 +372,11 @@ public sealed class Parameters : IObservable<Int32>, IDisposable
 ```
 
 ### Levels
+
 Polls `Remote.GetLevel` for every channel added with `AddChannel` every 75 ms and publishes the levels (in the order the channels were added) when any of them changes (`DistinctUntilChanged`). With no channels it never publishes, so the state manager adds the channel of every registered level binding, both on registration and when it creates a new poller after connecting. Like `Parameters`, polling runs while subscribed and stops for good on `Dispose()`.
 
 Diagnostics:
+
 - A warning, at most every 30 s, when two polls are 1 s or more apart. A slow subscriber also delays the next poll, so this catches slow refreshes as well as slow reads. The state manager also warns when a single level refresh takes 250 ms or more.
 - An Info heartbeat every 5 minutes: polls, channels, stalls, the longest gap between polls and the slowest read.
 - `Remote.GetLevel` logs a failed read (any result other than `0` or `-3`, "no level available") at most once a minute.
@@ -354,6 +397,7 @@ public sealed class Levels : IObservable<Single[]>, IDisposable
 Both pollers are created and disposed by `VoiceMeeterStateManager` on connect and disconnect.
 
 ### VoicemeeterClient
+
 The `IDisposable` returned by `Remote.Initialize()`. Disposing it calls `Remote.Logout()`.
 
 ### Enums
@@ -373,6 +417,7 @@ public enum LoginResponse { AlreadyLoggedIn = -2, NoClient = -1, Ok = 0, Voiceme
 ## Helper Classes
 
 ### VoiceMeeterHelper / VoiceMeeterConfiguration
+
 Channel counts for the detected VoiceMeeter edition.
 
 ```csharp
@@ -394,9 +439,11 @@ VoiceMeeterHelper.GetBusCount()      // A + B buses
 Bus actions create one parameter per bus using `GetBusCount()`. `ChannelName` uses `StripACount` to tell A buses from B buses.
 
 ### AdjustmentLimits
+
 Dial ranges for the per-channel adjustments, in dial steps: `GainMin`/`GainMax` (-60..12 dB), `EqGainMin`/`EqGainMax` (-12..12 dB), `KnobMin`/`KnobMax` (0..10, comp, gate, delay, reverb, FX), `PanMin`/`PanMax` with `PanScale` (-5..5 at scale 10 = -0.5..0.5), and `HardwarePanYMin`/`HardwarePanYMax` (0..10 at scale 10).
 
 ### LevelChannels
+
 Maps strips and buses to level channel numbers, and builds and resolves the Level Display presets.
 
 | Level type | Layout | Example (Potato) |
@@ -416,6 +463,7 @@ static Target Resolve(VoiceMeeterConfiguration config, String presetId)         
 ```
 
 ### LevelMeterRenderer
+
 Draws the Level Display: one vertical bar per channel, a 2 px grey baseline under each bar so a silent channel still shows, and the name above the bars. VoiceMeeter levels are linear (1.0 = 0 dB); bars use a -60 dB to 0 dB scale, because a linear bar squeezes normal speech (around -20 dB) into the bottom tenth.
 
 ```csharp
@@ -430,6 +478,7 @@ static BitmapImage Render(Single[] levels, String name, Int32 width, Int32 heigh
 The scale, zones and baseline follow the meter in the Streaming Assistant (OBS) plugin, which was tuned on a device.
 
 ### RateLimitedLog
+
 Internal. Logs a repeating warning at most once per interval and adds the number of skipped warnings to the next one. Used once a minute for refresh failures in the state manager, exceptions from `Remote.IsParametersDirty()` and failed `Remote.GetLevel` reads. Level-poll stalls, slow level refreshes and slow Level Display redraws use it every 30 s.
 
 ```csharp
@@ -439,6 +488,7 @@ void Warning(String message)
 ```
 
 ### ChannelName
+
 Builds the names shown for a strip or bus. See [Channel names](#channel-names).
 
 ```csharp
@@ -451,6 +501,7 @@ public sealed record ChannelName(String Id, String Kind, String Label)
 ```
 
 ### DrawingHelper
+
 ```csharp
 BitmapImage DrawDefaultImage(String innerText, String outerText, SKColor brushColor, Int32 width = 80, Int32 height = 80)
 
@@ -470,6 +521,7 @@ BitmapImage DrawVolumeBar(
 Also: `ReadImage`, `LoadBitmapBuilder`, `LoadBitmapImage`, `AddTextOutlined`.
 
 ### ColorHelper
+
 ```csharp
 SKColor Inactive  // rgb(59, 75, 85)
 SKColor Active    // rgb(82, 144, 112)
@@ -478,6 +530,7 @@ SKColor SelActive // rgb(203, 174, 130)
 ```
 
 ### PluginLog
+
 ```csharp
 void Init(PluginLogFile pluginLogFile)
 void Verbose(String text)   void Verbose(Exception ex, String text)
@@ -487,6 +540,7 @@ void Error(String text)     void Error(Exception ex, String text)
 ```
 
 ### PluginResources
+
 Embedded resource access: `Init`, `GetFilesInFolder`, `FindFile`, `FindFiles`, `GetStream`, `ReadTextFile`, `ReadBinaryFile`, `ReadImage`, `ExtractFile`.
 
 ---
@@ -511,6 +565,7 @@ void ResetStatus(this Plugin plugin)
 ## Action Examples
 
 ### Toggle
+
 ```csharp
 public class StripMuteCommand : BooleanBaseCommand
 {
@@ -524,6 +579,7 @@ public class StripMuteCommand : BooleanBaseCommand
 ```
 
 ### Adjustment
+
 ```csharp
 public class StripGainAdjustment : SingleBaseAdjustment
 {
@@ -537,6 +593,7 @@ public class StripGainAdjustment : SingleBaseAdjustment
 ```
 
 ### Adjustment for virtual inputs only (offset)
+
 ```csharp
 public class VirtualInputPanYAdjustment : SingleBaseAdjustment
 {
@@ -550,6 +607,7 @@ public class VirtualInputPanYAdjustment : SingleBaseAdjustment
 ```
 
 ### Simple command
+
 ```csharp
 public class ShowCommand : SingleBaseCommand
 {
@@ -564,6 +622,7 @@ public class ShowCommand : SingleBaseCommand
 ## Configuration
 
 ### LoupedeckPackage.yaml
+
 ```yaml
 type: plugin4
 name: VoiceMeeter

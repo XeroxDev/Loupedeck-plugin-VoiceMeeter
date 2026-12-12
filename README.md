@@ -1,4 +1,5 @@
 # 1. Table of content
+
 - [1. Table of content](#1-table-of-content)
 - [2. Badges](#2-badges)
 - [3. What is this Plugin?](#3-what-is-this-plugin)
@@ -8,7 +9,8 @@
   - [5.2 Raw Command scripts](#52-raw-command-scripts)
 - [6. How to contribute?](#6-how-to-contribute)
 
-# 2. Badges
+## 2. Badges
+
 [![Forks](https://img.shields.io/github/forks/XeroxDev/Loupedeck-plugin-VoiceMeeter?color=blue&style=for-the-badge)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/network/members)
 [![Stars](https://img.shields.io/github/stars/XeroxDev/Loupedeck-plugin-VoiceMeeter?color=yellow&style=for-the-badge)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/stargazers)
 [![Watchers](https://img.shields.io/github/watchers/XeroxDev/Loupedeck-plugin-VoiceMeeter?color=lightgray&style=for-the-badge)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/watchers)
@@ -23,26 +25,28 @@
 
 <!-- [![Build](https://img.shields.io/github/workflow/status/XeroxDev/Loupedeck-plugin-VoiceMeeter/CI-CD?style=for-the-badge)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/actions?query=workflow%3A%22CI-CD%22) -->
 [![Release](https://img.shields.io/github/release/XeroxDev/Loupedeck-plugin-VoiceMeeter?color=black&style=for-the-badge)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/releases)
-[![Downloads](https://img.shields.io/github/downloads/XeroxDev/Loupedeck-plugin-VoiceMeeter/total.svg?color=cyan&style=for-the-badge&logo=github)]()
+[![Downloads](https://img.shields.io/github/downloads/XeroxDev/Loupedeck-plugin-VoiceMeeter/total.svg?color=cyan&style=for-the-badge&logo=github)](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/releases)
 
 [![Awesome Badges](https://img.shields.io/badge/badges-awesome-green?style=for-the-badge)](https://shields.io)
 
-# 3. What is this Plugin?
+## 3. What is this Plugin?
+
 This Loupedeck Plugin allows you to control the [VoiceMeeter](https://voicemeeter.com) application
 
-# 4. Support / Feedback
-You found a bug? You have a feature request? I would love to hear about it [here](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/issues/new/choose) or click on the "Issues" tab here on the GitHub repositorie!
+## 4. Support / Feedback
 
-You can also join my discord [here](https://x.xeroxdev.de/s/discord)
+You found a bug? You have a feature request? I would love to hear about it in the [issue tracker](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/issues/new/choose) or click on the "Issues" tab here on the GitHub repositorie!
 
-# 5. How to use it?
+You can also join [my Discord server](https://x.xeroxdev.de/s/discord)
+
+## 5. How to use it?
 
 1. Install the [VoiceMeeter](https://voicemeeter.com) App
 2. Install the Plugin
 3. Add Actions to Loupedeck
 4. Have fun controlling your voicemeeter
 
-## 5.1 Finding channel actions
+### 5.1 Finding channel actions
 
 Per-channel actions (mute, gain, routing, …) are grouped in the action list by channel, using the names shown in VoiceMeeter:
 
@@ -57,7 +61,7 @@ If you have named a channel in VoiceMeeter, the name is added to the end, e.g. `
 
 Renamed a channel while the plugin is running? The button updates straight away; the action list picks up the new name after the plugin restarts.
 
-## 5.2 Raw Command scripts
+### 5.2 Raw Command scripts
 
 The **Raw Command** action can toggle any VoiceMeeter parameter or run several commands with one button press. Add it to your device and fill in:
 
@@ -69,7 +73,7 @@ The **Raw Command** action can toggle any VoiceMeeter parameter or run several c
 
 Parameter names follow the [VoiceMeeter Remote API](https://voicemeeter.com/developer.htm), e.g. `Strip[0].Mute`, `Bus[1].Mono`, `Strip[2].A1`. Strips and buses are numbered from 0. For the full list of parameters, see [VOICEMEETER_REMOTE_API.md](VOICEMEETER_REMOTE_API.md#parameters).
 
-### Single parameter
+#### Single parameter
 
 Enter just the parameter name:
 
@@ -79,7 +83,7 @@ Strip[0].Mute
 
 Each press switches the parameter between 0 and 1. If the parameter can't be read back (for example `Command.Restart`), each press sets it to 1 instead.
 
-### Scripts
+#### Scripts
 
 Anything containing `=` or `;` is run as a script. Separate commands with `;`, `,` or new lines:
 
@@ -101,17 +105,17 @@ Bus[0].Mono = 1
 Strip[3].Gain = -10
 ```
 
-### Button state
+#### Button state
 
 The button shows **On** when the parameter is 1 and **Off** otherwise. For a script, it follows the parameter in the **first** command. Put the parameter you want to see on the button first.
 
-### Things to know
+#### Things to know
 
 - `%toggle%` only works on parameters that can be read and are 0 or 1 (mute, solo, A1–A5, B1–B3, mono and so on). If any `%toggle%` in a script can't be read, none of the script runs.
 - Every `%toggle%` uses the value from before the script starts. Toggling the same parameter twice in one script sets it to the same value twice; it doesn't switch back.
 - Commas always split commands, so values can't contain commas. For example, `Strip[0].Label = "Mic, USB"` won't work.
 
-# 6. How to contribute?
+## 6. How to contribute?
 
 Just fork the repository and create PR's.
 

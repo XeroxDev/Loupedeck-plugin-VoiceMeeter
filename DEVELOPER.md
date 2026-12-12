@@ -1,6 +1,7 @@
 # Developer Documentation
 
 ## Table of Contents
+
 - [Architecture Overview](#architecture-overview)
 - [Project Structure](#project-structure)
 - [Building the Plugin](#building-the-plugin)
@@ -14,6 +15,7 @@ For class-level details, see [API.md](API.md). For the VoiceMeeter Remote API it
 ## Architecture Overview
 
 This plugin connects Loupedeck devices to VoiceMeeter using:
+
 - **Loupedeck Plugin API** - Device integration (actions, adjustments, images)
 - **VoiceMeeter Remote API** - Reads and writes VoiceMeeter parameters through `VoicemeeterRemote64.dll`
 - **Reactive Extensions** - Timers for the parameter and level pollers
@@ -38,6 +40,7 @@ VoiceMeeterApplication ──StartService──▶ VoiceMeeterService ──▶ 
 5. **Shutdown** - `VoiceMeeterPlugin.Unload()` calls `StopService()`, which stops reconnecting, disposes the pollers and clears all cached state.
 
 ### Key design patterns
+
 - **Base classes** - `SingleBaseCommand`, `BooleanBaseCommand` and `SingleBaseAdjustment` cover most actions
 - **Singleton service** - `VoiceMeeterService.Instance` owns one `VoiceMeeterStateManager`
 - **Central state cache** - Actions observe cached snapshots rather than polling VoiceMeeter themselves
@@ -73,11 +76,13 @@ src/
 ## Building the Plugin
 
 ### Prerequisites
+
 - .NET 8.0 SDK
 - Logi Options+ / Loupedeck software (Logi Plugin Service)
 - VoiceMeeter (Standard, Banana or Potato) for testing
 
 ### Build commands
+
 ```bash
 dotnet build src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj
 ```
@@ -85,7 +90,9 @@ dotnet build src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj
 Output goes to `bin/Debug/` (or `bin/Release/`) at the repository root. `Directory.Build.props` resolves these paths from its own location, so building the project directly works the same as building the solution.
 
 ### Post-build
+
 The build:
+
 - Creates the Logi plugin directory if it doesn't exist
 - Writes `VoiceMeeterPlugin.link` there, containing the absolute path of the build output, so the plugin service loads your build
 - Copies `metadata/` into the output
@@ -93,12 +100,14 @@ The build:
 ## Development Setup
 
 1. **Clone the repository**
+
    ```bash
    git clone https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter.git
    cd Loupedeck-plugin-VoiceMeeter
    ```
 
 2. **Open in an IDE**
+
    ```bash
    # Visual Studio
    start src/VoiceMeeterPlugin.sln
@@ -128,7 +137,8 @@ Actions are grouped in the action list by channel, named by `Helpers/ChannelName
 
 ### Creating new actions
 
-**Push button**
+#### Push button
+
 ```csharp
 public class MyCommand : SingleBaseCommand
 {
@@ -143,7 +153,8 @@ public class MyCommand : SingleBaseCommand
 }
 ```
 
-**Toggle for every strip**
+#### Toggle for every strip
+
 ```csharp
 public class MyToggleCommand : BooleanBaseCommand
 {
@@ -156,7 +167,8 @@ public class MyToggleCommand : BooleanBaseCommand
 }
 ```
 
-**Dial for hardware inputs**
+#### Dial for hardware inputs
+
 ```csharp
 public class MyAdjustment : SingleBaseAdjustment
 {
@@ -177,6 +189,7 @@ Use `offset` to start at a later channel, for example `VoiceMeeterHelper.GetHard
 ### Reading and writing VoiceMeeter directly
 
 Actions normally go through the state manager. For one-off calls, `Remote` gives direct access:
+
 ```csharp
 var value = Remote.GetParameter("Strip[0].Gain");
 Remote.SetParameter("Strip[0].Mute", 1);
@@ -192,12 +205,14 @@ For every parameter name, the DLL functions and the script syntax, see [VOICEMEE
 ## Testing
 
 ### Manual testing
+
 1. Build the plugin
 2. Restart the Logi Plugin Service
 3. Add actions to the device
 4. Test with VoiceMeeter running
 
 ### Connection scenarios to check
+
 - Plugin starts before VoiceMeeter - actions should appear once VoiceMeeter starts
 - VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~10 s)
 - VoiceMeeter is not running for several minutes - the log should show one `VM reconnect loop: Voicemeeter unavailable` line, then one every 5 minutes, not a line per attempt
@@ -206,11 +221,13 @@ For every parameter name, the DLL functions and the script syntax, see [VOICEMEE
 - Level Display - both bars should move with the audio and match the left and right meters in VoiceMeeter; check a strip preset, a virtual input preset (VAIO/AUX), a bus preset (A2 or B1) and a button saved with an old Left/Right preset
 
 ### Debugging
+
 - Logs: `%LocalAppData%\Logi\LogiPluginService\Logs\`. Connection events are logged with `VM connect:`, `VM login:`, `VM reconnect loop:`, `VM disconnect:` and `VM sync:` prefixes. Repeated failures are rate limited, so a quiet log while VoiceMeeter is closed is expected.
 - Use `PluginLog.Verbose/Info/Warning/Error`
 - Start `LogiPluginService.exe` under the debugger with the "Logi Plugin Service" profile in `Properties/launchSettings.json`, or attach to the running plugin host process
 
 ### Common issues
+
 - **Plugin not loading** - Check the build and that the `.link` file points at your output folder
 - **Actions not appearing** - Classes must be `public` and not `abstract`. Per-channel actions only appear after the first successful connection to VoiceMeeter.
 - **Buttons not updating** - Check the logs for disconnect/reconnect messages
@@ -218,12 +235,15 @@ For every parameter name, the DLL functions and the script syntax, see [VOICEMEE
 ## Packaging
 
 ### Scripted (recommended)
+
 ```powershell
 ./scripts/build-package-verify.ps1
 ```
+
 Builds Release, packs `bin/Release` into `artifacts/VoiceMeeterPlugin-<version>.lplug4` and verifies it. Requires `logiplugintool` installed as a .NET tool (`%USERPROFILE%\.dotnet\tools\logiplugintool.exe`). The version is read from `<Version>` in the `.csproj`.
 
 ### Manual
+
 ```bash
 logiplugintool pack bin/Release VoiceMeeterPlugin.lplug4
 logiplugintool verify VoiceMeeterPlugin.lplug4
@@ -231,7 +251,9 @@ logiplugintool install VoiceMeeterPlugin.lplug4
 ```
 
 ### Versioning
+
 The version appears in three places, which must match:
+
 - `src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj` (`AssemblyVersion`, `FileVersion`, `Version`, `PackageVersion`)
 - `src/VoiceMeeterPlugin/metadata/LoupedeckPackage.yaml` (`version`)
 - `.release-please-manifest.json`
@@ -239,9 +261,11 @@ The version appears in three places, which must match:
 ## Supported Devices
 
 Currently supports:
+
 - Loupedeck CT family
 
 To add more devices, update `metadata/LoupedeckPackage.yaml`:
+
 ```yaml
 supportedDevices:
   - LoupedeckCtFamily
@@ -253,7 +277,9 @@ supportedDevices:
 ## Contributing
 
 ### Commit convention
+
 This project uses [Conventional Commits](https://www.conventionalcommits.org/):
+
 ```
 feat: add new strip control
 fix: resolve mute button state issue
@@ -262,6 +288,7 @@ chore: update dependencies
 ```
 
 ### Pull request process
+
 1. Fork the repository
 2. Create a feature branch
 3. Make changes following the conventions

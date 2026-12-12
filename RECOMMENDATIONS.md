@@ -58,33 +58,40 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 ### Medium Priority
 
 **17. Handle null from GetTextParameter()** (1h)
+
 - `Remote.GetTextParameter()` returns `null` when the call fails
 - Channel labels already handle this (`ChannelName` ignores an empty label); check the remaining callers
 
 **24. Log failures when writing to VoiceMeeter** (1h)
+
 - `BooleanBaseCommand.RunCommand` and `SingleBaseAdjustment.ApplyAdjustment`/`RunCommand` call `Remote.SetParameter` without a try/catch
 - `RawCommand.RunCommand` and `RawAdjustment.ApplyAdjustment` catch every exception and return `false` without logging, so a typo in a script fails silently
 - The state manager's connect and refresh `catch` blocks now log the exception (done)
 
 **25. Observe errors from fire-and-forget CreateCommands()** (1h)
+
 - Action constructors call `CreateCommands(...).ConfigureAwait(false)` and discard the task, so any exception is lost
 - Replaces the earlier #19, whose startup half was resolved upstream (the application now waits for `StartService` explicitly)
 
 **26. Verify application-plugin behaviour** (testing)
+
 - Upstream changed `HasNoApplication` from `true` to `false`, making this an application plugin linked to the VoiceMeeter process
 - Confirm how this affects action visibility and profile switching in Logi Options+ on each supported device
 
 ### Low Priority
 
 **18. Enable Nullable Reference Types** (16h - deferred)
+
 - Enable `<Nullable>enable</Nullable>` in the project file
 - Annotate nullable types throughout the codebase
 
 **22. Improve Plugin Unload Error Handling** (0.5h)
+
 - Upstream now disposes the pollers via `StopService()` in `Unload()` (done)
 - `Unload()` still swallows exceptions silently; log them instead
 
 **36. Add automated tests and a CI build** (4h)
+
 - There is no test project, and the only workflow (`draft-release.yml`) runs release-please without building
 - Start with logic that doesn't need VoiceMeeter: `ChannelName`, `LevelChannels`, the `LevelMeterRenderer` maths, Raw Command script building and `%toggle%` handling, state-key normalisation and the reconnect backoff
 - Add a `dotnet build` job on pull requests; the Loupedeck SDK reference (`PluginApi.dll`) has to be made available to the runner
@@ -98,6 +105,7 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 - **Estimated remaining effort:** about 7.5 hours plus device testing, excluding nullable reference types
 
 ### Next Steps
+
 1. Check the Level Display fixes (#27, #28) and the edition switch (#30) on a device
 2. Error visibility: log failed writes (#24), observe `CreateCommands()` errors (#25), handle null text parameters (#17) and log `Unload()` errors (#22)
 3. Add tests and a CI build (#36)

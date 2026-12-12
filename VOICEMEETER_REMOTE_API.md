@@ -5,6 +5,7 @@ This is a reference for the VoiceMeeter Remote API that the plugin talks to: the
 VB-Audio's official documentation is the *VoicemeeterRemoteAPI.pdf* in the SDK download on the [developer page](https://voicemeeter.com/developer.htm).
 
 ## Contents
+
 - [How this was gathered](#how-this-was-gathered)
 - [DLL functions](#dll-functions)
 - [Strip and bus numbering](#strip-and-bus-numbering)
@@ -408,9 +409,13 @@ On Potato, stream indices 0–7 are audio and index 8 is `MIDI1`. `vban.midistre
   | `Recorder.state` | Probably `stop` |
 
   Truly unknown names (`Foo.Bar`, `Strip[0].Foo`) do return -3, so typos usually but not always fail. Check names against this document rather than relying on the return code.
+
 - **Strings and floats are separate calls.** `Label` and `Device.name` return -1 from `GetParameterFloat` but 0 from `GetParameterStringW`.
+
 - **Write-only parameters return -1 on `Get`**, the same code as a general error. `Command.*` actions return -3 on `Get`, but they are valid to `Set`.
+
 - **Call `VBVMR_IsParametersDirty` after login** before trusting `Get` results; the first reads can be stale. The probe polled it for about half a second first.
+
 - **Raw Command in the plugin** treats a parameter it can't read back as write-only and sets it to 1 on each press (see [README](README.md#52-raw-command-scripts)).
 
 ## What the plugin wraps
