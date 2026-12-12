@@ -79,7 +79,7 @@ src/
 
 ### Prerequisites
 
-- .NET 8.0 SDK
+- .NET 10 SDK (pinned in `global.json`; the plugin itself targets .NET 8)
 - Logi Options+ / Loupedeck software (Logi Plugin Service)
 - VoiceMeeter (Standard, Banana or Potato) for testing
 
