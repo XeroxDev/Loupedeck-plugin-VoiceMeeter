@@ -231,6 +231,6 @@ On 2026-12-12 the fork was synced with upstream's 17 commits after 4.2.0 (up to 
 | `e91a401`, `82416dc`, `78d8b38` | Raw Command script state and quoted commas | Ported (`RawScript`). Script buttons now follow upstream's rule: on while Voicemeeter matches the script. |
 | `01c01f3` | Log in again when Voicemeeter silently drops the session | Ported (`FrozenLevelsDetector`, 1 s health check). |
 | `7ec58c5` | Raw Command docs and known limitations | Known limitations added to the README; the script docs were already there. |
-| `25e7964` | Target .NET 10 | Already done in the fork (`net10.0` with a Windows-only assembly attribute; upstream uses `net10.0-windows`). |
+| `25e7964` | Target .NET 10 | Already done in the fork (`net10.0` with a Windows-only assembly attribute; upstream uses `net10.0-windows`). Its `minimumLoupedeckVersion` rise to 6.4.0 was missed in the sync and ported after 5.1.0. |
 | `ee4a758` | Pack in Windows Sandbox when Smart App Control blocks LogiPluginTool | Taken as is (`scripts/build-package-verify.ps1`). |
 | `2b8d446`, `2e8dee9` | Release commits for 4.3.0 and 5.0.0 | Not ported. The fork's version was set to 5.0.0 instead. |

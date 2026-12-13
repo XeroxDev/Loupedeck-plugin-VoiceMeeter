@@ -630,7 +630,7 @@ name: VoiceMeeter
 displayName: VoiceMeeter
 description: Control your VoiceMeeter audio mixer with your Loupedeck device.
 pluginFileName: VoiceMeeterPlugin.dll
-version: 4.3.1
+version: X.Y.Z   # set by release-please
 author: XeroxDev
 copyright: Copyright © 2022-2024 Dominic Ris. All rights reserved.
 pluginFolderWin: .
@@ -638,7 +638,7 @@ supportedDevices:
   - LoupedeckCtFamily
 pluginCapabilities:
   - HasApplication
-minimumLoupedeckVersion: 6.0.0
+minimumLoupedeckVersion: 6.4.0
 license: MIT
 licenseUrl: https://opensource.org/licenses/MIT
 supportPageUrl: https://x.xeroxdev.de/s/discord
