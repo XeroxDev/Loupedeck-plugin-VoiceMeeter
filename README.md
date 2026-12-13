@@ -132,7 +132,7 @@ A script button shows **On** while Voicemeeter matches the script:
 
 ## 6. How to contribute?
 
-Just fork the repository and create PR's.
+Just fork the repository and create PR's. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and conventions.
 
 > [!NOTE]
 > We're using [release-please](https://github.com/googleapis/release-please) to optimal release the library.

@@ -322,24 +322,7 @@ supportedDevices:
 
 ## Contributing
 
-### Commit convention
-
-This project uses [Conventional Commits](https://www.conventionalcommits.org/):
-
-```
-feat: add new strip control
-fix: resolve mute button state issue
-docs: update API documentation
-chore: update dependencies
-```
-
-### Pull request process
-
-1. Fork the repository
-2. Create a feature branch
-3. Make changes following the conventions
-4. Test, including the connection scenarios above
-5. Submit a PR with a clear description
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the commit convention and the pull request process, and [AGENTS.md](AGENTS.md) for the project's rules and branch strategy.
 
 ## Resources
 
