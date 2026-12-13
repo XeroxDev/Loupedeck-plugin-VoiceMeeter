@@ -299,6 +299,7 @@ Every push to `main` and every pull request runs these GitHub Actions workflows:
 - **Build and test** (`build.yml`) - Installs Logi Options+ on the runner for `PluginApi.dll` (checking its Logitech signature), builds Release, runs the tests, fails on NuGet packages with known vulnerabilities (plugin and tests), then packs and verifies the `.lplug4` and uploads it as a build artifact. It also fails if `PluginApi.dll` or `SkiaSharp.dll` ends up in the package: Logi Plugin Service supplies them at runtime.
 - **CodeQL** (`codeql.yml`) - Security and quality scan of the C# code and the workflows, also run weekly.
 - **Release** (`release.yml`, pushes to `main` only) - release-please, then the package build for each new release (see [Releasing](#releasing)).
+- **Secret scan** (`secret-scan.yml`) - Scans the whole git history with gitleaks, so a secret committed with the hooks skipped still fails CI. The gitleaks binary is pinned and checked against its SHA-256; Dependabot doesn't update it, so bump `GITLEAKS_VERSION` and `GITLEAKS_SHA256` together.
 - **Markdown Lint** (`markdown-lint.yml`) - `rumdl check .` with the rules in `.markdownlint.json`. Run `rumdl fmt .` locally to fix most findings.
 
 Dependabot (`.github/dependabot.yml`) opens update PRs for NuGet packages (plugin and tests) and LogiPluginTool weekly, and for the workflows' actions monthly. Actions are pinned to commit SHAs. LogiPluginTool is pinned in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet logiplugintool ...`.
