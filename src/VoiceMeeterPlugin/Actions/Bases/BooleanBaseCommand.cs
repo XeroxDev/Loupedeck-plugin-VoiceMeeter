@@ -137,14 +137,19 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
         protected override Boolean OnLoad()
         {
             this._targets.Load();
+            this.VmService.StateManager.OfflineChanged += this.OnOfflineChanged;
             return base.OnLoad();
         }
 
         protected override Boolean OnUnload()
         {
+            this.VmService.StateManager.OfflineChanged -= this.OnOfflineChanged;
             this._targets.Unload();
             return base.OnUnload();
         }
+
+        // Buttons without a target yet (before the first connection) only learn about the placeholder here.
+        private void OnOfflineChanged() => this.ActionImageChanged();
 
         protected override void RunCommand(String actionParameter)
         {
@@ -174,7 +179,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Actions.Bases
             // Parameters only exist once Voicemeeter connected for the first time.
             if (!this._targets.Use(actionParameter) || !this._bindings.TryGetValue(actionParameter, out var binding))
             {
-                return null;
+                return this.VmService.StateManager.IsOffline ? DrawingHelper.DrawOfflineImage() : null;
             }
 
             return this.VmService.StateManager.GetBooleanImage(binding, state);

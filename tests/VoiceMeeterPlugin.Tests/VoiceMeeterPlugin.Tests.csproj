@@ -25,6 +25,7 @@
     <Compile Include="..\..\src\VoiceMeeterPlugin\Library\Voicemeeter\RawScript.cs" Link="Plugin\Library\Voicemeeter\RawScript.cs" />
     <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\PluginLog.cs" Link="Plugin\Helpers\PluginLog.cs" />
     <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\RedrawCoalescer.cs" Link="Plugin\Helpers\RedrawCoalescer.cs" />
+    <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\OfflineIndicator.cs" Link="Plugin\Helpers\OfflineIndicator.cs" />
     <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\TargetRegistry.cs" Link="Plugin\Helpers\TargetRegistry.cs" />
   </ItemGroup>
 

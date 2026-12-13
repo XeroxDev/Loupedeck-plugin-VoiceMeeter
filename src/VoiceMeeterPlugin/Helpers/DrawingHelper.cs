@@ -65,6 +65,62 @@
             return LoadBitmapImage(BitmapImage.FromArray(data.ToArray()), outerText);
         }
 
+        private static readonly Dictionary<Int32, Byte[]> OfflineImages = [];
+
+        /// <summary>
+        /// Placeholder for any button while Voicemeeter is offline (see <see cref="OfflineIndicator"/>). Ported from
+        /// upstream (XeroxDev 5.0.0). The PNG is cached per size; every call returns a new image, because the SDK
+        /// shows black when one BitmapImage instance is handed out for several buttons.
+        /// </summary>
+        public static BitmapImage DrawOfflineImage(Int32 dim = 80)
+        {
+            lock (OfflineImages)
+            {
+                if (OfflineImages.TryGetValue(dim, out var cached))
+                {
+                    return BitmapImage.FromArray(cached);
+                }
+
+                var info = new SKImageInfo(dim, dim);
+                using var surface = SKSurface.Create(info);
+                var canvas = surface.Canvas;
+                canvas.Clear(SKColors.Black);
+
+                var typeface = SKTypeface.FromFamilyName("Arial", SKFontStyleWeight.Bold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+                using var paint = new SKPaint();
+                paint.IsAntialias = true;
+                paint.Color = new SKColor(120, 120, 120);
+                paint.Typeface = typeface;
+
+                // The same rounded pill as the regular buttons, dashed to read as "not live".
+                var inset = dim / 16f;
+                var rect = new SKRect(inset, dim * 0.25f, dim - inset, dim * 0.75f);
+                paint.Style = SKPaintStyle.Stroke;
+                paint.StrokeWidth = Math.Max(1.5f, dim / 40f);
+                using (var dash = SKPathEffect.CreateDash([dim / 16f, dim / 24f], 0))
+                {
+                    paint.PathEffect = dash;
+                    canvas.DrawRoundRect(rect, rect.Height / 2, rect.Height / 2, paint);
+                    paint.PathEffect = null;
+                }
+
+                paint.Style = SKPaintStyle.Fill;
+                paint.TextAlign = SKTextAlign.Center;
+                paint.TextSize = dim * 0.22f;
+                canvas.DrawText("VM", rect.MidX, rect.MidY - (paint.FontMetrics.Ascent + paint.FontMetrics.Descent) / 2, paint);
+
+                paint.TextSize = dim * 0.13f;
+                canvas.DrawText("offline", dim / 2f, dim - dim * 0.08f, paint);
+
+                using var snapshot = surface.Snapshot();
+                using var data = snapshot.Encode(SKEncodedImageFormat.Png, 100);
+                var bytes = data.ToArray();
+
+                OfflineImages[dim] = bytes;
+                return BitmapImage.FromArray(bytes);
+            }
+        }
+
         public static BitmapImage DrawVolumeBar(PluginImageSize imageSize, BitmapColor backgroundColor, BitmapColor foregroundColor, Single currentValue, Int32 minValue, Int32 maxValue, Int32 scaleFactor, String cmd, String name = "", Boolean drawValue = true)
             => DrawVolumeBar(imageSize.GetDimension(), backgroundColor, foregroundColor, currentValue, minValue, maxValue, scaleFactor, cmd, name, drawValue);
 
@@ -146,7 +202,7 @@
 
 
 
-        private static Int32 GetDimension(this PluginImageSize size) =>
+        internal static Int32 GetDimension(this PluginImageSize size) =>
             size switch
             {
                 PluginImageSize.Width60 => 50,

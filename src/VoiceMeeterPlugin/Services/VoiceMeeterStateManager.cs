@@ -227,8 +227,23 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private Int32 _consecutiveDirtyFailures;
         private TimeSpan _lastSessionDuration;
         private Boolean _disposed;
+        private readonly OfflineIndicator _offline;
+
+        public VoiceMeeterStateManager() => this._offline = new OfflineIndicator(this.OnOfflineChanged);
 
         public Boolean Connected => this._connected;
+
+        /// <summary>
+        /// True once Voicemeeter has been unreachable for a few seconds (see <see cref="OfflineIndicator"/>): every
+        /// image getter then returns the "VM offline" placeholder.
+        /// </summary>
+        public Boolean IsOffline => this._offline.IsOffline;
+
+        /// <summary>
+        /// Raised when <see cref="IsOffline"/> changes. Every subscribed target is notified as well; this is for
+        /// buttons that have no target yet, such as built-in actions before the first connection.
+        /// </summary>
+        public event Action OfflineChanged;
 
         public async Task StartAsync(ClientApplication application)
         {
@@ -356,6 +371,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             this.RefreshAll();
+
+            // After the refresh, so buttons that showed the offline placeholder redraw with current values.
+            this._offline.Connected();
             return true;
         }
 
@@ -596,6 +614,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             if (signalReconnect && wasConnected)
             {
+                // Shows the offline placeholder unless the reconnect succeeds within its delay.
+                this._offline.Disconnected();
                 PluginLog.Warning($"VM disconnect: session lost after {this._lastSessionDuration.TotalSeconds:0.0}s, signaling reconnect");
                 this.SignalReconnect();
             }
@@ -978,6 +998,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetBooleanImage(String key, Int32 state, String parameterName = null)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._booleanSnapshots.TryGetValue(key, out var snapshot))
@@ -997,6 +1022,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetAdjustmentImage(String key, PluginImageSize imageSize)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
+            }
+
             lock (this._gate)
             {
                 if (!this._adjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -1030,6 +1060,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(String key)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._rawCommandSnapshots.TryGetValue(key, out var snapshot))
@@ -1051,6 +1086,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         public BitmapImage GetRawAdjustmentImage(String key, Int32 dim = DefaultRawAdjustmentDimension)
         {
             dim = Math.Clamp(dim, 16, 256);
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(dim);
+            }
+
             lock (this._gate)
             {
                 if (!this._rawAdjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -1126,6 +1166,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetLevelImage(String key, Int32 width, Int32 height)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(Math.Clamp(Math.Min(width, height), 16, 256));
+            }
+
             lock (this._gate)
             {
                 if (!this._levelSnapshots.TryGetValue(key, out var snapshot))
@@ -1576,6 +1621,21 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
+        // Every button changes look when the placeholder comes or goes, whether or not its value changed.
+        private void OnOfflineChanged()
+        {
+            PluginLog.Info(this._offline.IsOffline ? "VM offline: showing the placeholder" : "VM offline: placeholder cleared");
+
+            String[] keys;
+            lock (this._gate)
+            {
+                keys = this._callbacks.Keys.ToArray();
+            }
+
+            this.NotifyChanged(keys);
+            this.OfflineChanged?.Invoke();
+        }
+
         private String GetBooleanParameter(BooleanDefinition definition) =>
             definition.IsMultiAction
                 ? $"{(definition.IsStrip ? "Strip" : "Bus")}[{definition.MainIndex + definition.Offset}].{definition.Command}{definition.ActionIndex + 1}"
@@ -1636,6 +1696,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             this._disposed = true;
             this.Stop();
+            this._offline.Dispose();
         }
     }
 }
