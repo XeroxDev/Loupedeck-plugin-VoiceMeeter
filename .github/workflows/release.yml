@@ -84,15 +84,8 @@ jobs:
           fi
           VERSION="${BASH_REMATCH[1]}"
 
-          is_draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft) || {
-            echo "::error::There's no GitHub release for $TAG"
-            exit 1
-          }
-          if [ "$is_draft" != "true" ]; then
-            echo "::error::The $TAG release is already published; only a draft gets a package attached"
-            exit 1
-          fi
-
+          # The draft is checked in the attach job, not here: GitHub only shows draft releases to a token
+          # with write access, and this job is read-only.
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           SHA=$(git rev-parse "$TAG^{commit}")
           if ! git merge-base --is-ancestor "$SHA" origin/main; then
@@ -241,9 +234,13 @@ jobs:
 
       - name: Attach package to the draft release
         run: |
-          # Re-check: someone may have published the draft while the build ran
-          if [ "$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft)" != "true" ]; then
-            echo "::error::The $TAG release is no longer a draft; not changing a published release"
+          # Only a draft gets a package; ci-passed can't check this, as drafts need a write token to see
+          is_draft=$(gh release view "$TAG" -R "$REPO" --json isDraft --jq .isDraft) || {
+            echo "::error::There's no GitHub release for $TAG"
+            exit 1
+          }
+          if [ "$is_draft" != "true" ]; then
+            echo "::error::The $TAG release is already published; not changing a published release"
             exit 1
           fi
           gh release upload "$TAG" "VoiceMeeterPlugin-$VERSION.lplug4" -R "$REPO" --clobber
