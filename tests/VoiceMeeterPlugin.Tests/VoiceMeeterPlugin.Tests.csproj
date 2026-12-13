@@ -23,9 +23,20 @@
   -->
   <ItemGroup>
     <Compile Include="..\..\src\VoiceMeeterPlugin\Library\Voicemeeter\RawScript.cs" Link="Plugin\Library\Voicemeeter\RawScript.cs" />
+    <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\PluginLog.cs" Link="Plugin\Helpers\PluginLog.cs" />
+    <Compile Include="..\..\src\VoiceMeeterPlugin\Helpers\RedrawCoalescer.cs" Link="Plugin\Helpers\RedrawCoalescer.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- PluginLog writes through the SDK's PluginLogFile; with no log file set it does nothing -->
+    <Reference Include="PluginApi">
+      <HintPath>$(PluginApiDir)PluginApi.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The plugin's own version: keep the two in step -->
+    <PackageReference Include="System.Reactive" Version="6.1.0" />
     <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 

@@ -42,6 +42,9 @@ public class RawAdjustment : ActionEditorAdjustment
     private readonly Dictionary<String, IDisposable> _subscriptions = new(StringComparer.Ordinal);
     private readonly Object _subscriptionLock = new();
 
+    // Redrawing repaints every Raw Adjustment button, so a burst of changes is collapsed into one redraw.
+    private RedrawCoalescer _redraw;
+
     public RawAdjustment() : base(false)
     {
         base.IsWidget = true;
@@ -74,6 +77,12 @@ public class RawAdjustment : ActionEditorAdjustment
         this.VmService = VoiceMeeterService.Instance;
     }
 
+    protected override Boolean OnLoad()
+    {
+        this._redraw = new RedrawCoalescer(() => this.AdjustmentValueChanged());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
         lock (this._subscriptionLock)
@@ -85,6 +94,9 @@ public class RawAdjustment : ActionEditorAdjustment
 
             this._subscriptions.Clear();
         }
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -155,7 +167,7 @@ public class RawAdjustment : ActionEditorAdjustment
         }
 
         this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
-        var subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged());
+        var subscription = this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request());
 
         lock (this._subscriptionLock)
         {

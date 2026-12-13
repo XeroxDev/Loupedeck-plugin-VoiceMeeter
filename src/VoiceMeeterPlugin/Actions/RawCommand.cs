@@ -41,6 +41,9 @@ public class RawCommand : MultistateActionEditorCommand
     private readonly Dictionary<String, ActionEditorActionParameters> _actionParameters = new(StringComparer.Ordinal);
     private readonly Object _subscriptionLock = new();
 
+    // Redrawing repaints every Raw Command button, so a burst of changes is collapsed into one redraw.
+    private RedrawCoalescer _redraw;
+
     public RawCommand()
     {
         base.IsWidget = true;
@@ -65,6 +68,12 @@ public class RawCommand : MultistateActionEditorCommand
         this.AddState("On", "If the action is on");
     }
 
+    protected override Boolean OnLoad()
+    {
+        this._redraw = new RedrawCoalescer(() => this.ActionImageChanged());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
         lock (this._subscriptionLock)
@@ -77,6 +86,9 @@ public class RawCommand : MultistateActionEditorCommand
             this._subscriptions.Clear();
             this._actionParameters.Clear();
         }
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -208,7 +220,7 @@ public class RawCommand : MultistateActionEditorCommand
             this.SetCurrentState(actionParameters, state ? 1 : 0);
         }
 
-        this.ActionImageChanged();
+        this._redraw?.Request();
     }
 
     private static (String Name, String Api, SKColor OnColor, SKColor OffColor) GetParameters(ActionEditorActionParameters actionParameters)
