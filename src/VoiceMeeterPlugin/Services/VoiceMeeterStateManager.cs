@@ -227,8 +227,23 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
         private Int32 _consecutiveDirtyFailures;
         private TimeSpan _lastSessionDuration;
         private Boolean _disposed;
+        private readonly OfflineIndicator _offline;
+
+        public VoiceMeeterStateManager() => this._offline = new OfflineIndicator(this.OnOfflineChanged);
 
         public Boolean Connected => this._connected;
+
+        /// <summary>
+        /// True once Voicemeeter has been unreachable for a few seconds (see <see cref="OfflineIndicator"/>): every
+        /// image getter then returns the "VM offline" placeholder.
+        /// </summary>
+        public Boolean IsOffline => this._offline.IsOffline;
+
+        /// <summary>
+        /// Raised when <see cref="IsOffline"/> changes. Every subscribed target is notified as well; this is for
+        /// buttons that have no target yet, such as built-in actions before the first connection.
+        /// </summary>
+        public event Action OfflineChanged;
 
         public async Task StartAsync(ClientApplication application)
         {
@@ -348,9 +363,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     ex => this.OnPollerFaulted("levels", ex),
                     () => PluginLog.Verbose("VM levels: polling stopped"));
                 PluginLog.Verbose("VM connect: level polling subscribed");
+
+                this._healthTimer?.Dispose();
+                this._frozenLevels.Reset();
+                this.MarkSessionActivity();
+                this._healthTimer = new Timer(_ => this.CheckSessionHealth(), null, HealthCheckInterval, HealthCheckInterval);
             }
 
             this.RefreshAll();
+
+            // After the refresh, so buttons that showed the offline placeholder redraw with current values.
+            this._offline.Connected();
             return true;
         }
 
@@ -455,7 +478,106 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
 
             this._consecutiveDirtyFailures = 0;
+            if (response > 0)
+            {
+                this.MarkSessionActivity();
+            }
+
             this.RefreshFromParameters();
+        }
+
+        // Session health: Voicemeeter can drop this client without any call failing (see FrozenLevelsDetector).
+        // Sample every input and output level once a second, independent of which level buttons exist; channels
+        // the running edition doesn't have just fail and read as 0.
+        private static readonly TimeSpan HealthCheckInterval = TimeSpan.FromSeconds(1);
+        private const Int32 HealthInputChannels = 34;  // Potato: 5 hardware strips x 2 + 3 virtual strips x 8
+        private const Int32 HealthOutputChannels = 64; // Potato: 8 buses x 8
+        private static readonly TimeSpan InactivityRelogin = TimeSpan.FromSeconds(60);
+        private readonly FrozenLevelsDetector _frozenLevels = new(3);
+        private Timer _healthTimer;
+        private Int32 _healthCheckRunning;
+        private Int64 _lastActivityTicks;
+
+        // Any sign of life from Voicemeeter: levels moved or the dirty flag fired.
+        private void MarkSessionActivity() => Interlocked.Exchange(ref this._lastActivityTicks, DateTime.UtcNow.Ticks);
+
+        // Swaps the login under a running session: no disconnect, so buttons keep their state.
+        private void ReloginQuietly()
+        {
+            Int32 result;
+            lock (this._connectionGate)
+            {
+                if (!this._connected)
+                {
+                    return;
+                }
+
+                PluginLog.Verbose("VM health: logging in again");
+                result = RemoteWrapper.Relogin();
+                this._connectedAtUtc = DateTime.UtcNow; // the dirty poll gets its startup grace again
+                this._frozenLevels.Reset();
+                this.MarkSessionActivity();
+            }
+
+            if (result != (Int32)LoginResponse.Ok && result != (Int32)LoginResponse.AlreadyLoggedIn)
+            {
+                PluginLog.Warning($"VM health: login again failed with {(LoginResponse)result}, reconnecting");
+                this.DisconnectSession();
+                return;
+            }
+
+            // Changes made while the session was dropped never raised the dirty flag.
+            this.RefreshFromParameters();
+        }
+
+        private void CheckSessionHealth()
+        {
+            if (!this._connected || Interlocked.Exchange(ref this._healthCheckRunning, 1) == 1)
+            {
+                return;
+            }
+
+            try
+            {
+                var levels = new Single[HealthInputChannels + HealthOutputChannels];
+                for (var i = 0; i < levels.Length; i++)
+                {
+                    var (type, channel) = i < HealthInputChannels
+                        ? (LevelType.PreFaderInput, i)
+                        : (LevelType.Output, i - HealthInputChannels);
+                    var value = 0f;
+                    levels[i] = RemoteWrapper.GetLevel((Int32)type, channel, ref value) == 0 ? value : 0f;
+                }
+
+                switch (this._frozenLevels.Sample(levels))
+                {
+                    case FrozenLevelsDetector.Result.Frozen:
+                        PluginLog.Warning("VM health: levels frozen, Voicemeeter dropped the session");
+                        this.ReloginQuietly();
+                        return;
+
+                    case FrozenLevelsDetector.Result.Changed:
+                        this.MarkSessionActivity();
+                        return;
+                }
+
+                // Nothing moved and nothing changed for a while: either everything is silent, or the session
+                // was dropped while it was. Can't tell which, so log in again; a live session doesn't notice.
+                var idle = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref this._lastActivityTicks));
+                if (idle >= InactivityRelogin)
+                {
+                    PluginLog.Verbose($"VM health: no activity for {idle.TotalSeconds:0}s");
+                    this.ReloginQuietly();
+                }
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Warning(ex, "VM health: check failed");
+            }
+            finally
+            {
+                Volatile.Write(ref this._healthCheckRunning, 0);
+            }
         }
 
         private void DisconnectSession(Boolean signalReconnect = true)
@@ -470,6 +592,9 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 this._connectedAtUtc = default;
                 this._lastStartupDirtyLogUtc = default;
                 this._consecutiveDirtyFailures = 0;
+
+                this._healthTimer?.Dispose();
+                this._healthTimer = null;
 
                 this._parametersSubscription?.Dispose();
                 this._parametersSubscription = null;
@@ -489,6 +614,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             if (signalReconnect && wasConnected)
             {
+                // Shows the offline placeholder unless the reconnect succeeds within its delay.
+                this._offline.Disconnected();
                 PluginLog.Warning($"VM disconnect: session lost after {this._lastSessionDuration.TotalSeconds:0.0}s, signaling reconnect");
                 this.SignalReconnect();
             }
@@ -553,7 +680,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             $"level:{BuildLevelConfig(name, backgroundColor, barColor, nameColor)}:{levelType}:{String.Join(",", channelNumbers)}";
 
         private static String BuildRawCommandKey(String name, String api, SKColor onColor, SKColor offColor) =>
-            $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{NormalizeRawCommandTarget(api)}";
+            $"raw-command:{BuildRawCommandConfig(name, onColor, offColor)}:{String.Join(";", RawScript.SplitCommands(api))}";
 
         private static String BuildRawAdjustmentKey(String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor) =>
             $"raw-adjustment:{BuildRawAdjustmentConfig(name, steps, minValue, maxValue, backgroundColor, foregroundColor)}:{NormalizeKey(api)}";
@@ -746,6 +873,35 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
+        /// <summary>Stops polling a Raw Command target no button uses any more. Its subscriptions must be disposed first.</summary>
+        public void UnregisterRawCommandTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawCommandSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        /// <summary>Stops polling a Raw Adjustment target no button uses any more. Its subscriptions must be disposed first.</summary>
+        public void UnregisterRawAdjustmentTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawAdjustmentSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        // Called under _gate, which also guards every callback list.
+        private void RemoveEmptyCallbacks(String key)
+        {
+            if (this._callbacks.TryGetValue(key, out var callbacks) && callbacks.Count == 0)
+            {
+                this._callbacks.Remove(key);
+            }
+        }
+
         public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor, SKColor nameColor)
         {
             Boolean changed;
@@ -842,6 +998,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetBooleanImage(String key, Int32 state, String parameterName = null)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._booleanSnapshots.TryGetValue(key, out var snapshot))
@@ -861,6 +1022,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetAdjustmentImage(String key, PluginImageSize imageSize)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(imageSize.GetDimension());
+            }
+
             lock (this._gate)
             {
                 if (!this._adjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -894,6 +1060,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(String key)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage();
+            }
+
             lock (this._gate)
             {
                 if (!this._rawCommandSnapshots.TryGetValue(key, out var snapshot))
@@ -908,8 +1079,18 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetRawCommandImage(RawCommandBinding binding) => binding == null ? null : this.GetRawCommandImage(binding.StateKey);
 
-        public BitmapImage GetRawAdjustmentImage(String key)
+        /// <summary>
+        /// Renders a Raw Adjustment at <paramref name="dim"/> pixels square (the button's size; clamped to 16-256),
+        /// so it isn't scaled up from a small image.
+        /// </summary>
+        public BitmapImage GetRawAdjustmentImage(String key, Int32 dim = DefaultRawAdjustmentDimension)
         {
+            dim = Math.Clamp(dim, 16, 256);
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(dim);
+            }
+
             lock (this._gate)
             {
                 if (!this._rawAdjustmentSnapshots.TryGetValue(key, out var snapshot))
@@ -918,8 +1099,8 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 }
 
                 var rounded = (Single)Math.Round(snapshot.Value, GetDecimalPlaces(snapshot.Steps));
-                return snapshot.GetOrRenderImage("default", () => DrawingHelper.DrawVolumeBar(
-                    PluginImageSize.Width60,
+                return snapshot.GetOrRenderImage(dim.ToString(CultureInfo.InvariantCulture), () => DrawingHelper.DrawVolumeBar(
+                    dim,
                     snapshot.BackgroundColor.ToBitmapColor(),
                     snapshot.ForegroundColor.ToBitmapColor(),
                     rounded,
@@ -931,7 +1112,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey);
+        public BitmapImage GetRawAdjustmentImage(RawAdjustmentBinding binding, Int32 dim = DefaultRawAdjustmentDimension) => binding == null ? null : this.GetRawAdjustmentImage(binding.StateKey, dim);
+
+        // The size Raw Adjustments were always drawn at (PluginImageSize.Width60)
+        private const Int32 DefaultRawAdjustmentDimension = 50;
 
         public Single GetRawAdjustmentValue(String key)
         {
@@ -982,6 +1166,11 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public BitmapImage GetLevelImage(String key, Int32 width, Int32 height)
         {
+            if (this._offline.IsOffline)
+            {
+                return DrawingHelper.DrawOfflineImage(Math.Clamp(Math.Min(width, height), 16, 256));
+            }
+
             lock (this._gate)
             {
                 if (!this._levelSnapshots.TryGetValue(key, out var snapshot))
@@ -1327,7 +1516,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return false;
             }
 
-            var value = Remote.TryGetBooleanParameter(NormalizeRawCommandTarget(snapshot.Api), out var isOn) && isOn;
+            // A plain parameter is on when it is 1; a script is on while Voicemeeter matches it (see RawScript).
+            var value = RawScript.IsScript(snapshot.Api)
+                ? RawScript.Evaluate(snapshot.Api, Remote.TryGetParameter) == true
+                : Remote.TryGetBooleanParameter(NormalizeRawCommandTarget(snapshot.Api), out var isOn) && isOn;
             if (snapshot.IsOn == value)
             {
                 return false;
@@ -1429,6 +1621,21 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
+        // Every button changes look when the placeholder comes or goes, whether or not its value changed.
+        private void OnOfflineChanged()
+        {
+            PluginLog.Info(this._offline.IsOffline ? "VM offline: showing the placeholder" : "VM offline: placeholder cleared");
+
+            String[] keys;
+            lock (this._gate)
+            {
+                keys = this._callbacks.Keys.ToArray();
+            }
+
+            this.NotifyChanged(keys);
+            this.OfflineChanged?.Invoke();
+        }
+
         private String GetBooleanParameter(BooleanDefinition definition) =>
             definition.IsMultiAction
                 ? $"{(definition.IsStrip ? "Strip" : "Bus")}[{definition.MainIndex + definition.Offset}].{definition.Command}{definition.ActionIndex + 1}"
@@ -1466,15 +1673,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 return String.Empty;
             }
 
-            var commands = api.Split(new[] { ';', '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (commands.Length == 0)
-            {
-                return String.Empty;
-            }
-
-            var first = commands[0].Trim();
-            var index = first.IndexOf('=');
-            return index >= 0 ? first[..index].Trim() : first;
+            return RawScript.GetTarget(RawScript.SplitCommands(api).FirstOrDefault()) ?? String.Empty;
         }
 
         private static String NormalizeKey(String value) => String.IsNullOrWhiteSpace(value) ? String.Empty : value.Trim();
@@ -1497,6 +1696,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             this._disposed = true;
             this.Stop();
+            this._offline.Dispose();
         }
     }
 }

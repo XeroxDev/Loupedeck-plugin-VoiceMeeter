@@ -10,6 +10,19 @@ updates:
       prefix: "build"
       include: "scope"
 
+  # The test project, which isn't in the solution
+  - package-ecosystem: "nuget"
+    directory: "/tests/VoiceMeeterPlugin.Tests"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      test-packages:
+        update-types: ["minor", "patch"]
+    commit-message:
+      prefix: "build"
+      include: "scope"
+
   # .NET tools in dotnet-tools.json (LogiPluginTool, used by build.yml)
   - package-ecosystem: "nuget"
     directory: "/"

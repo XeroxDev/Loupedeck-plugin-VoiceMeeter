@@ -22,8 +22,6 @@
 
 namespace Loupedeck.VoiceMeeterPlugin.Actions;
 
-using System.Text.RegularExpressions;
-
 using Helpers;
 
 using Library.Voicemeeter;
@@ -35,9 +33,14 @@ using SkiaSharp;
 public class RawCommand : MultistateActionEditorCommand
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.RawCommandBinding _binding;
-    private ActionEditorActionParameters _lastActionParameters;
+
+    // One action instance serves every Raw Command on the device, so each binding (by StateKey) is a target of its
+    // own, tagged with the action parameters of its button, which SetCurrentState needs. Targets no button has
+    // drawn for 30 s (edited, removed or abandoned editor previews) are released.
+    private TargetRegistry<ActionEditorActionParameters> _targets;
+
+    // Redrawing repaints every Raw Command button, so a burst of changes is collapsed into one redraw.
+    private RedrawCoalescer _redraw;
 
     public RawCommand()
     {
@@ -63,13 +66,22 @@ public class RawCommand : MultistateActionEditorCommand
         this.AddState("On", "If the action is on");
     }
 
+    protected override Boolean OnLoad()
+    {
+        this._redraw = new RedrawCoalescer(() => this.ActionImageChanged());
+        this._targets = new TargetRegistry<ActionEditorActionParameters>(
+            key => this.VmService.StateManager.UnregisterRawCommandTarget(key),
+            () => this._redraw?.Request());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
-        {
-            this._subscription.Dispose();
-            this._subscription = null;
-        }
+        this._targets?.Dispose();
+        this._targets = null;
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -92,8 +104,6 @@ public class RawCommand : MultistateActionEditorCommand
 
     protected override BitmapImage GetCommandImage(ActionEditorActionParameters actionParameters, Int32 stateIndex, Int32 imageWidth, Int32 imageHeight)
     {
-        this._lastActionParameters = actionParameters;
-
         (String Name, String Api, SKColor OnColor, SKColor OffColor) parameters;
         try
         {
@@ -105,14 +115,12 @@ public class RawCommand : MultistateActionEditorCommand
         }
 
         var binding = this.VmService.StateManager.CreateRawCommandBinding(parameters.Name, parameters.Api, parameters.OnColor, parameters.OffColor);
-        this.EnsureRegistered(binding);
+        this.EnsureRegistered(binding, actionParameters);
         return this.VmService.StateManager.GetRawCommandImage(binding);
     }
 
     protected override Boolean RunCommand(ActionEditorActionParameters actionParameters)
     {
-        this._lastActionParameters = actionParameters;
-
         (String Name, String Api, SKColor OnColor, SKColor OffColor) parameters;
         try
         {
@@ -124,19 +132,23 @@ public class RawCommand : MultistateActionEditorCommand
         }
 
         var binding = this.VmService.StateManager.CreateRawCommandBinding(parameters.Name, parameters.Api, parameters.OnColor, parameters.OffColor);
-        this.EnsureRegistered(binding);
+        this.EnsureRegistered(binding, actionParameters);
 
         try
         {
-            if (IsScript(binding.Api))
+            if (RawScript.IsScript(binding.Api))
             {
-                var script = BuildScript(binding.Api);
+                var script = RawScript.Build(binding.Api, ReadParameter);
                 Remote.SetParameters(script);
 
-                if (Remote.TryGetBooleanParameter(binding.Target, out var stateTarget))
+                // Voicemeeter applies scripts asynchronously: reading the values back right away often still
+                // returns the old ones, and the button flashed back until the next refresh. Derive the state from
+                // what the script assigns instead; a script without readable assignments has no state.
+                var expected = RawScript.ExpectedAfterRun(binding.Api, script, ReadParameter);
+                if (expected.HasValue)
                 {
-                    this.VmService.StateManager.UpdateRawCommandState(binding, stateTarget);
-                    this.SetCurrentState(actionParameters, stateTarget ? 1 : 0);
+                    this.VmService.StateManager.UpdateRawCommandState(binding, expected.Value);
+                    this.SetCurrentState(actionParameters, expected.Value ? 1 : 0);
                 }
             }
             else
@@ -164,27 +176,29 @@ public class RawCommand : MultistateActionEditorCommand
         return true;
     }
 
-    private void EnsureRegistered(VoiceMeeterStateManager.RawCommandBinding binding)
+    private void EnsureRegistered(VoiceMeeterStateManager.RawCommandBinding binding, ActionEditorActionParameters actionParameters)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        // Touch() reserves the key before Subscribe(), which calls back straight away and needs the tag.
+        var targets = this._targets;
+        if (targets == null || !targets.Touch(binding.StateKey, actionParameters))
         {
             return;
         }
 
-        this._binding = binding;
         this.VmService.StateManager.RegisterRawCommandTarget(binding);
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this.OnStateChanged(binding)));
+    }
 
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () =>
+    private void OnStateChanged(VoiceMeeterStateManager.RawCommandBinding binding)
+    {
+        var actionParameters = this._targets?.GetTag(binding.StateKey);
+        if (actionParameters != null)
         {
             var state = this.VmService.StateManager.GetRawCommandState(binding);
-            if (this._lastActionParameters != null)
-            {
-                this.SetCurrentState(this._lastActionParameters, state ? 1 : 0);
-            }
+            this.SetCurrentState(actionParameters, state ? 1 : 0);
+        }
 
-            this.ActionImageChanged();
-        });
+        this._redraw?.Request();
     }
 
     private static (String Name, String Api, SKColor OnColor, SKColor OffColor) GetParameters(ActionEditorActionParameters actionParameters)
@@ -201,51 +215,5 @@ public class RawCommand : MultistateActionEditorCommand
             SKColor.TryParse(offColor, out var off) ? off : ColorHelper.Inactive);
     }
 
-    private static Boolean IsScript(String api) =>
-        api?.Contains("=") == true || api?.Contains(";") == true;
-
-    private static String BuildScript(String api)
-    {
-        var commands = Regex.Split(api, @"[;\r\n,]");
-        for (var i = 0; i < commands.Length; i++)
-        {
-            commands[i] = BuildCommand(commands[i]);
-        }
-
-        return String.Join(";", commands);
-    }
-
-    private static String BuildCommand(String command)
-    {
-        var trimmedCommand = command.Trim();
-        if (String.IsNullOrWhiteSpace(trimmedCommand))
-        {
-            return trimmedCommand;
-        }
-
-        if (!trimmedCommand.Contains("%toggle%"))
-        {
-            return trimmedCommand;
-        }
-
-        if (!Remote.TryGetBooleanParameter(GetCommandTarget(trimmedCommand), out var currentValue))
-        {
-            throw new InvalidOperationException($"The command '{trimmedCommand}' cannot be toggled.");
-        }
-
-        return trimmedCommand.Replace("%toggle%", currentValue ? "0" : "1");
-    }
-
-    private static String GetCommandTarget(String command)
-    {
-        if (String.IsNullOrWhiteSpace(command))
-        {
-            return null;
-        }
-
-        var assignmentIndex = command.IndexOf('=');
-        return assignmentIndex >= 0
-            ? command.Substring(0, assignmentIndex).Trim()
-            : command.Trim();
-    }
+    private static Boolean ReadParameter(String parameter, out Single value) => Remote.TryGetParameter(parameter, out value);
 }

@@ -35,8 +35,13 @@ using SkiaSharp;
 public class RawAdjustment : ActionEditorAdjustment
 {
     private VoiceMeeterService VmService { get; }
-    private IDisposable _subscription;
-    private VoiceMeeterStateManager.RawAdjustmentBinding _binding;
+
+    // One action instance serves every Raw Adjustment on the device, so each binding (by StateKey) is a target of
+    // its own. Targets no button has drawn for 30 s (edited, removed or abandoned editor previews) are released.
+    private TargetRegistry<Object> _targets;
+
+    // Redrawing repaints every Raw Adjustment button, so a burst of changes is collapsed into one redraw.
+    private RedrawCoalescer _redraw;
 
     public RawAdjustment() : base(false)
     {
@@ -70,13 +75,22 @@ public class RawAdjustment : ActionEditorAdjustment
         this.VmService = VoiceMeeterService.Instance;
     }
 
+    protected override Boolean OnLoad()
+    {
+        this._redraw = new RedrawCoalescer(() => this.AdjustmentValueChanged());
+        this._targets = new TargetRegistry<Object>(
+            key => this.VmService.StateManager.UnregisterRawAdjustmentTarget(key),
+            () => this._redraw?.Request());
+        return base.OnLoad();
+    }
+
     protected override Boolean OnUnload()
     {
-        if (this._subscription != null)
-        {
-            this._subscription.Dispose();
-            this._subscription = null;
-        }
+        this._targets?.Dispose();
+        this._targets = null;
+
+        this._redraw?.Dispose();
+        this._redraw = null;
 
         return base.OnUnload();
     }
@@ -94,7 +108,7 @@ public class RawAdjustment : ActionEditorAdjustment
 
         var binding = this.VmService.StateManager.CreateRawAdjustmentBinding(parameters.Item1, parameters.Item2, parameters.Item3, parameters.Item4, parameters.Item5, parameters.Item6, parameters.Item7);
         this.EnsureRegistered(binding);
-        return this.VmService.StateManager.GetRawAdjustmentImage(binding);
+        return this.VmService.StateManager.GetRawAdjustmentImage(binding, Math.Min(imageWidth, imageHeight));
     }
 
     protected override Boolean ApplyAdjustment(ActionEditorActionParameters actionParameters, Int32 diff)
@@ -135,16 +149,15 @@ public class RawAdjustment : ActionEditorAdjustment
 
     private void EnsureRegistered(VoiceMeeterStateManager.RawAdjustmentBinding binding)
     {
-        if (this._binding?.StateKey == binding.StateKey)
+        // Touch() reserves the key before Subscribe(), which calls back straight away.
+        var targets = this._targets;
+        if (targets == null || !targets.Touch(binding.StateKey))
         {
             return;
         }
 
-        this._binding = binding;
         this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
-
-        this._subscription?.Dispose();
-        this._subscription = this.VmService.StateManager.Subscribe(binding, () => this.AdjustmentValueChanged());
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request()));
     }
 
     private static Tuple<String, String, Single, Int32, Int32, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)

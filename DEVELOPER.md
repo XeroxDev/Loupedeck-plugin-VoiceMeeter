@@ -38,7 +38,7 @@ VoiceMeeterApplication ──StartService──▶ VoiceMeeterService ──▶ 
 1. **Startup** - `VoiceMeeterApplication`'s constructor calls `VoiceMeeterService.Instance.StartService(this)`. The state manager makes one connection attempt and then starts a background reconnect loop. It does not launch VoiceMeeter.
 2. **Polling** - While connected, the `Parameters` poller checks `IsParametersDirty()` every 50 ms, and the `Levels` poller reads every registered level channel every 75 ms. When something changed, the state manager re-reads its bound parameters (each channel label once per pass), updates its cache, re-renders images for changed entries and notifies subscribers. If `IsParametersDirty()` throws, the poll counts as a failure, so repeated exceptions lead to a reconnect instead of frozen buttons.
 3. **Actions** - Each action creates a *binding* for every parameter it shows, registers it with the state manager and subscribes for changes. Drawing and display names come from the cache, so actions don't call VoiceMeeter on redraw. When the user presses a button or turns a dial, the action writes to VoiceMeeter and updates the cache immediately.
-4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws while VoiceMeeter is unreachable, the session is dropped. The reconnect loop retries after 1 s, doubling up to 10 s, and only resets the wait after a session that lasted at least 10 s. Actions keep their bindings and update when the connection returns.
+4. **Reconnect** - If polling fails 3 times in a row (failures in the first 5 s after connecting are ignored), or a refresh throws while VoiceMeeter is unreachable, the session is dropped. The reconnect loop retries after 1 s, doubling up to 10 s, and only resets the wait after a session that lasted at least 10 s. Actions keep their bindings and update when the connection returns. If there is still no connection 3 s after a disconnect, or 3 s after startup, every button shows the "VM offline" placeholder until VoiceMeeter is back (`OfflineIndicator`).
 5. **Shutdown** - `VoiceMeeterPlugin.Unload()` calls `StopService()`, which stops reconnecting, disposes the pollers and clears all cached state.
 
 ### Key design patterns
@@ -64,7 +64,7 @@ src/
     │   └── *.cs               # Concrete actions
     ├── Enums/                 # ErrorCode
     ├── Extensions/            # Extension methods
-    ├── Helpers/               # Drawing, colours, logging, channel counts and names
+    ├── Helpers/               # Drawing, colours, logging, channel counts and names, redraw and offline timing
     ├── Library/Voicemeeter/   # VoiceMeeter Remote API wrapper and pollers
     ├── Properties/            # launchSettings.json (debug profile)
     ├── Services/
@@ -73,6 +73,8 @@ src/
     ├── metadata/              # LoupedeckPackage.yaml
     ├── VoiceMeeterApplication.cs
     └── VoiceMeeterPlugin.cs
+tests/
+└── VoiceMeeterPlugin.Tests/   # xunit.v3 tests of the SDK-free helpers (see Testing)
 ```
 
 ## Building the Plugin
@@ -120,6 +122,7 @@ The build:
 
 3. **Build and test**
    - Build the project
+   - Run the automated tests: `dotnet test --project tests/VoiceMeeterPlugin.Tests`
    - Restart the Logi Plugin Service to load the plugin
    - Check logs in `%LocalAppData%\Logi\LogiPluginService\Logs\`
 
@@ -206,6 +209,14 @@ For every parameter name, the DLL functions and the script syntax, see [VOICEMEE
 
 ## Testing
 
+### Automated tests
+
+```bash
+dotnet test --project tests/VoiceMeeterPlugin.Tests
+```
+
+The test project (xunit.v3, on Microsoft.Testing.Platform as set in `global.json`) compiles the plugin's SDK-free source files directly instead of referencing the plugin project, whose post-build step reloads the plugin in Logi Plugin Service. To test another class, link its file in `VoiceMeeterPlugin.Tests.csproj`; keep logic that needs testing out of the actions and drawing code. Timing is tested without waiting: classes take a `TimeProvider` (the tests' `ManualTimeProvider`) or an Rx `IScheduler` (`HistoricalScheduler`). Building the tests needs `PluginApi.dll`, which Logi Options+ installs.
+
 ### Manual testing
 
 1. Build the plugin
@@ -216,7 +227,8 @@ For every parameter name, the DLL functions and the script syntax, see [VOICEMEE
 ### Connection scenarios to check
 
 - Plugin starts before VoiceMeeter - actions should appear once VoiceMeeter starts
-- VoiceMeeter is closed and reopened while the plugin is running - buttons should update again after reconnect (up to ~10 s)
+- VoiceMeeter is closed and reopened while the plugin is running - after about 3 s every button shows "VM offline"; buttons show their state again after reconnect (up to ~10 s)
+- VoiceMeeter's Restart Audio Engine - buttons keep their state; the log shows no `VM offline:` line unless the reconnect took longer than 3 s
 - VoiceMeeter is not running for several minutes - the log should show one `VM reconnect loop: Voicemeeter unavailable` line, then one every 5 minutes, not a line per attempt
 - A channel is renamed in VoiceMeeter - the button's second line updates on the next refresh; the action-list group updates after the plugin reloads
 - Switching VoiceMeeter edition (Banana/Potato) - on reconnect the log shows `VM detect: running edition is …` and channel names and Level Display presets follow the new edition; the per-channel actions keep their counts until the plugin service restarts
@@ -280,12 +292,12 @@ The release PR is opened with the workflow's own token, so GitHub doesn't run CI
 
 Every push to `main` and every pull request runs these GitHub Actions workflows:
 
-- **Build and test** (`build.yml`) - Installs Logi Options+ on the runner for `PluginApi.dll` (checking its Logitech signature), builds Release, fails on NuGet packages with known vulnerabilities, then packs and verifies the `.lplug4` and uploads it as a build artifact. It also fails if `PluginApi.dll` or `SkiaSharp.dll` ends up in the package: Logi Plugin Service supplies them at runtime.
+- **Build and test** (`build.yml`) - Installs Logi Options+ on the runner for `PluginApi.dll` (checking its Logitech signature), builds Release, runs the tests, fails on NuGet packages with known vulnerabilities (plugin and tests), then packs and verifies the `.lplug4` and uploads it as a build artifact. It also fails if `PluginApi.dll` or `SkiaSharp.dll` ends up in the package: Logi Plugin Service supplies them at runtime.
 - **CodeQL** (`codeql.yml`) - Security and quality scan of the C# code and the workflows, also run weekly.
 - **Release** (`release.yml`, pushes to `main` only) - release-please, then the package build for each new release (see [Releasing](#releasing)).
 - **Markdown Lint** (`markdown-lint.yml`) - `rumdl check .` with the rules in `.markdownlint.json`. Run `rumdl fmt .` locally to fix most findings.
 
-Dependabot (`.github/dependabot.yml`) opens update PRs for NuGet packages and LogiPluginTool weekly, and for the workflows' actions monthly. Actions are pinned to commit SHAs. LogiPluginTool is pinned in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet logiplugintool ...`.
+Dependabot (`.github/dependabot.yml`) opens update PRs for NuGet packages (plugin and tests) and LogiPluginTool weekly, and for the workflows' actions monthly. Actions are pinned to commit SHAs. LogiPluginTool is pinned in `dotnet-tools.json`: run `dotnet tool restore`, then `dotnet logiplugintool ...`.
 
 ## Supported Devices
 

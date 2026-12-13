@@ -28,7 +28,8 @@
         /// <returns></returns>
         public static String GetTextParameter(String parameter)
         {
-            var buffer = new StringBuilder(255);
+            // VBVMR_GetParameterStringW writes up to 512 wide chars; a smaller buffer gets overrun.
+            var buffer = new StringBuilder(RemoteWrapper.StringParameterLength);
             var code = RemoteWrapper.InternalGetParameterW(parameter, buffer);
             return code == 0 ? buffer.ToString() : null;
         }
@@ -59,6 +60,15 @@
         /// (e.g. the target of a Raw Command). <paramref name="value"/> is <c>true</c> when the parameter is exactly 1.
         /// </summary>
         /// <returns><c>false</c> if the parameter could not be read</returns>
+        /// <summary>
+        /// Reads a numeric parameter; <c>false</c> if it's empty, unknown or Voicemeeter isn't reachable.
+        /// </summary>
+        public static Boolean TryGetParameter(String parameter, out Single value)
+        {
+            value = 0;
+            return !String.IsNullOrWhiteSpace(parameter) && RemoteWrapper.GetParameter(parameter, ref value) == 0;
+        }
+
         public static Boolean TryGetBooleanParameter(String parameter, out Boolean value)
         {
             value = false;

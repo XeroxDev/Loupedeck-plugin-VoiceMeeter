@@ -46,6 +46,8 @@ You can also join [my Discord server](https://x.xeroxdev.de/s/discord)
 3. Add Actions to Loupedeck
 4. Have fun controlling your voicemeeter
 
+If Voicemeeter isn't running, or the plugin can't reach it for more than a few seconds, the buttons show a dashed "VM offline" image until it's back.
+
 ### 5.1 Finding channel actions
 
 Per-channel actions (mute, gain, routing, …) are grouped in the action list by channel, using the names shown in VoiceMeeter:
@@ -107,13 +109,26 @@ Strip[3].Gain = -10
 
 #### Button state
 
-The button shows **On** when the parameter is 1 and **Off** otherwise. For a script, it follows the parameter in the **first** command. Put the parameter you want to see on the button first.
+For a single parameter, the button shows **On** when the parameter is 1 and **Off** otherwise.
+
+A script button shows **On** while Voicemeeter matches the script:
+
+- Every assignment whose parameter can be read back must currently hold the assigned value.
+- `%toggle%` counts as "is 1".
+- Assignments that can't be read back (e.g. `Command.Preset[0].Recall = 1`) or that assign text are ignored.
+- If nothing is left to check, the button has no state and works as a plain trigger.
 
 #### Things to know
 
 - `%toggle%` only works on parameters that can be read and are 0 or 1 (mute, solo, A1–A5, B1–B3, mono and so on). If any `%toggle%` in a script can't be read, none of the script runs.
 - Every `%toggle%` uses the value from before the script starts. Toggling the same parameter twice in one script sets it to the same value twice; it doesn't switch back.
-- Commas always split commands, so values can't contain commas. For example, `Strip[0].Label = "Mic, USB"` won't work.
+- Commas inside quoted text don't split commands, so `Strip[0].Label = "Mic, USB"` works.
+
+### 5.3 Known limitations
+
+- **Smaller images on named actions.** Actions you create from a template with a **Display Name** (Raw Command, Level Display, ...) get a layout from Loupedeck with the image above the name, so the image is drawn smaller than on the built-in actions. The plugin can't change that layout. Leaving the name empty makes the image fill the button, but then the action has no name in the list.
+- **Custom icons stop live updates.** Saving an action in Loupedeck's icon editor replaces the live image (state, meter, ...) with a static picture.
+- **Voicemeeter client slots.** Voicemeeter accepts a limited number of remote clients (the "R" indicators). Apps that crash or get killed keep their slot until Voicemeeter restarts. If Voicemeeter drops the plugin's session, the plugin notices and logs in again on its own.
 
 ## 6. How to contribute?
 

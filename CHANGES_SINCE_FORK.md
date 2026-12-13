@@ -14,6 +14,7 @@ For the current state of individual code-review items, see [RECOMMENDATIONS.md](
 6. [Build, packaging and tooling](#6-build-packaging-and-tooling)
 7. [Documentation](#7-documentation)
 8. [Fork changes later replaced](#8-fork-changes-later-replaced)
+9. [Upstream 4.3.0 and 5.0.0 sync](#9-upstream-430-and-500-sync)
 
 ---
 
@@ -29,9 +30,11 @@ For the current state of individual code-review items, see [RECOMMENDATIONS.md](
 | 4.3.0 | 2026-02-21 | Fork | Level Display channel presets. |
 | 4.3.1 | 2026-02-21 | Fork | Action groups laid out like the VoiceMeeter UI. Last tagged fork release (`v4.3.1`). |
 | 4.2.0 | 2026-07-05 | Upstream | Shared state manager, reworked auto-reconnect, raw script support. Merged into the fork on 2026-10-06. |
-| *Unreleased* | 2026-10-06 onwards | Fork | Upstream merge, reconnect fixes, channel naming, stereo level meters, edition detection, poller fault recovery. |
+| *Unreleased* | 2026-10-06 onwards | Fork | Upstream merge, reconnect fixes, channel naming, stereo level meters, edition detection, poller fault recovery, .NET 10. |
+| 4.3.0 | 2026-12-05 | Upstream | Native crash fix, startup fixes, Raw Command script state, session re-login. |
+| 5.0.0 | 2026-12-05 | Upstream | Targets .NET 10. Synced into the fork on 2026-12-12 (see [section 9](#9-upstream-430-and-500-sync)). |
 
-The project files still say **4.3.1**, but the code has changed a lot since the `v4.3.1` tag. Everything from the upstream merge onwards is unreleased.
+The project files say **5.0.0**, upstream's latest release, so the fork's next release (from release-please) numbers above it. Everything since the `v4.3.1` tag is unreleased.
 
 ### Version number overlap with upstream
 
@@ -112,6 +115,8 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
   - slow Level Display redraws, with a 5-minute heartbeat.
 - `SendError` no longer throws into its callers when reporting status fails.
 - `VoiceMeeterService.StartService` now blocks until started, and plugin unload stops the service before logging out.
+- **"VM offline" placeholder** (from upstream 5.0.0). Once Voicemeeter has been unreachable for 3 s, counted from a disconnect or from plugin start, every button shows a dashed "VM offline" image instead of its last state or a blank button. Upstream shows it as soon as the connection drops; the delay keeps the last state on the buttons during the short drops the fork reconnects from in a second or two (`OfflineIndicator`).
+- **Raw actions redraw less** (from upstream 5.0.0). A Raw Command or Raw Adjustment redraw repaints all of that action's buttons, so changes are collapsed into at most one redraw every 75 ms (`RedrawCoalescer`). Raw targets that no button has drawn for 30 s, such as previews from typing in the action editor, are released and no longer polled (`TargetRegistry`).
 
 ---
 
@@ -133,6 +138,9 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
 | `LevelMeterRenderer` | dB-scaled stereo meter drawing, with the bar maths kept separate from drawing. |
 | `AdjustmentLimits` | Named ranges for gain, EQ, knob and pan. |
 | `RateLimitedLog` | Rate-limited error and warning logging. |
+| `OfflineIndicator` | When buttons show the "VM offline" placeholder: after 3 s without a connection. |
+| `RedrawCoalescer` | At most one redraw per 75 ms for Raw Command and Raw Adjustment (upstream). |
+| `TargetRegistry` | Tracks Raw Command and Raw Adjustment targets and releases those idle for 30 s (upstream). |
 | `VoiceMeeterConfiguration` | Per-edition strip and bus counts, including `TotalBusCount`. |
 
 ### Base classes and actions
@@ -163,6 +171,7 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
 
 ## 6. Build, packaging and tooling
 
+- **Automated tests.** `tests/VoiceMeeterPlugin.Tests` (xunit.v3) compiles the plugin's SDK-free sources directly and covers `RawScript`, `OfflineIndicator`, `RedrawCoalescer` and `TargetRegistry`, with a fake clock and Rx's virtual-time scheduler. CI runs it on every push and pull request.
 - **`.link` file uses an absolute path**, so the Logi Plugin Service finds the build output regardless of how the build was started. `Directory.Build.props` resolves `bin/` and `obj/` from the props file's own directory instead of `$(SolutionDir)`, and the plugin directory is created if missing.
 - **Packaging script** `scripts/build-package-verify.ps1` (upstream) builds Release, packs it into `artifacts/VoiceMeeterPlugin-<version>.lplug4` and verifies it.
 - `.lplug4` packages are no longer tracked in git; they are written to the ignored `artifacts/` folder.
@@ -204,3 +213,24 @@ The upstream v4.2.0 merge replaced the polling and state logic in the base actio
 | Left and Right Level Display presets | 4.3.0 | Replaced by one stereo preset per strip or bus; old ids still resolve. |
 
 Still in place from the fork's releases: abstract base classes, `isRealClass` removal, the `OnUnload` fix, absolute `.link` path, `VoiceMeeterConfiguration`, the `Levels` channel lock and the Level Display channel presets (now extended).
+
+---
+
+## 9. Upstream 4.3.0 and 5.0.0 sync
+
+On 2026-12-12 the fork was synced with upstream's 17 commits after 4.2.0 (up to 5.0.0). Both sides had rewritten the same core code, so the merge commit records upstream's history without its content (`git merge -s ours`), and each upstream change was then ported on its own commit after checking whether the fork had the same problem. Upstream changes not listed as ported are not in the fork, and a later sync won't offer them again.
+
+| Upstream commit | What it does | In the fork |
+|---|---|---|
+| `9da63ba` | Serializes Remote API calls, refuses them while logged out, 512-char string buffer | Ported, including the fork's `GetVoicemeeterType` call. |
+| `1610045` | Dial jump when the scale factor isn't 1; per-button tracking; redraw coalescing | Dial fix and per-button tracking for Raw Command and Raw Adjustment ported, then `RedrawCoalescer` and `TargetRegistry`, with an injectable scheduler and clock for tests. `PerfCounters` not ported (upstream removed it again in `d168ade`). |
+| `cfcd914` | Log out on process exit and after a failed login | Process-exit logout ported. Not ported: logging out when Voicemeeter isn't running, because the fork keeps that session open on purpose. |
+| `948f1c9`, `cc3e162`, `7abbedf` | Startup race, thread-safe action setup, register the 210 built-in targets on first use | Ported together (`OnDemandTargets`). |
+| `d168ade` | Image sizing, "VM offline" placeholder, process-watching reconnect loop | Raw Adjustment sizing ported (Level Display already did it). Offline placeholder ported, shown after 3 s offline rather than at once. Not ported: the reconnect loop (conflicts with the fork's backoff and kept-open session). |
+| `11adc36` | Hand out copies of cached images | Already in the fork (`CachedSnapshot.GetOrRenderImage`). |
+| `e91a401`, `82416dc`, `78d8b38` | Raw Command script state and quoted commas | Ported (`RawScript`). Script buttons now follow upstream's rule: on while Voicemeeter matches the script. |
+| `01c01f3` | Log in again when Voicemeeter silently drops the session | Ported (`FrozenLevelsDetector`, 1 s health check). |
+| `7ec58c5` | Raw Command docs and known limitations | Known limitations added to the README; the script docs were already there. |
+| `25e7964` | Target .NET 10 | Already done in the fork (`net10.0` with a Windows-only assembly attribute; upstream uses `net10.0-windows`). |
+| `ee4a758` | Pack in Windows Sandbox when Smart App Control blocks LogiPluginTool | Taken as is (`scripts/build-package-verify.ps1`). |
+| `2b8d446`, `2e8dee9` | Release commits for 4.3.0 and 5.0.0 | Not ported. The fork's version was set to 5.0.0 instead. |
