@@ -24,13 +24,16 @@ internal sealed class ManualTimeProvider : TimeProvider
         var end = this._now + by;
         while (true)
         {
-            var next = this._timers.Where(t => t.Due <= end).OrderBy(t => t.Due).FirstOrDefault();
-            if (next == null)
+            var next = this._timers
+                .Where(t => t.Due is { } due && due <= end)
+                .OrderBy(t => t.Due)
+                .FirstOrDefault();
+            if (next?.Due is not { } nextDue)
             {
                 break;
             }
 
-            this._now = next.Due.Value;
+            this._now = nextDue;
             next.Fire();
         }
 

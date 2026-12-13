@@ -75,7 +75,7 @@ public class RedrawCoalescerTests
     [Fact]
     public void RequestsAfterDisposeAreIgnored()
     {
-        var coalescer = this.Create();
+        using var coalescer = this.Create();
         coalescer.Request();
         coalescer.Dispose();
 
@@ -88,7 +88,7 @@ public class RedrawCoalescerTests
     [Fact]
     public void DisposingTwiceIsSafe()
     {
-        var coalescer = this.Create();
+        using var coalescer = this.Create();
 
         coalescer.Dispose();
         coalescer.Dispose();
