@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [5.1.0](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/compare/v4.3.1...v5.1.0) (2026-12-13)
+
+### Features
+
+* detect the running edition and tighten parameter polling ([027ff7e](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/027ff7e2e87c444f83deada7905266aaff1d1832))
+* **levels:** add a Name Color option to Level Display ([95486fd](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/95486fdd54a30cd32112422dccda81681d3bf1b0))
+* **levels:** log level polling stalls, slow refreshes and failed reads ([a56ff17](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/a56ff17d2315f934b66ba6daa8e1d1a03b44eac0))
+* name channels after Voicemeeter's own channel names ([40ab30a](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/40ab30a1a9806901d286a977bf451ddadb7be05e))
+* **raw-command:** show script buttons as on while Voicemeeter matches the script ([0994458](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/0994458446f021013c23ac7478e74f8188376fd0))
+* replace left/right level meters with one stereo meter ([e5495c6](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/e5495c67fff2d017fe4e2f95b3ac244080ec90e3))
+* show a "VM offline" placeholder once Voicemeeter is unreachable ([cc488a4](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/cc488a448700d7c2653b7f7309d0e4d6837f1cc8))
+
+### Bug Fixes
+
+* **actions:** keep every Raw Command and Raw Adjustment button updating ([4588230](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/4588230697b08abb423d381326b3c9bb6c34a5a7))
+* **actions:** subscribe built-in actions created after load, and register them on first use ([4501b29](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/4501b29380986e1f0fc8cf1f091e25b416852138))
+* **adjustment:** stop the dial from jumping when the scale factor isn't 1 ([4e95c2e](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/4e95c2e33a333768218b613dd74c95a02b911f59))
+* **api:** log out of Voicemeeter when the plugin service exits ([191139b](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/191139b9e271288a7c60b60fc1a6c1feb89776db))
+* **api:** serialize Remote API calls and refuse them while logged out ([272302e](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/272302e3153b59127d8027b58bb9742e7fb25409))
+* back off reconnects and keep session on non-fatal refresh errors ([5c995a3](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/5c995a34b6998f960af6f1d8e7d95f6f27187d16))
+* **build:** stop shipping PluginApi.dll and SkiaSharp.dll in the package ([ac5b531](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/ac5b5315852e8150d7be6ebc49d207a218933c3f))
+* **config:** give Voicemeeter Basic one A bus, not two ([ca37d6f](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/ca37d6fdd909abbf919b990a9ebbc60cc5700251))
+* **levels:** keep every Level Display meter updating ([ddcef58](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/ddcef583372a45c30697d63a9a41ad9ddc4b7114))
+* make Level Display meters update and use correct channels ([6cee4b6](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/6cee4b62406b7a9d154bef50c79f57630bcb57ce))
+* **raw-adjustment:** draw the image at the button's size ([70612db](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/70612dbdf3e28d8b1ea184973e2a5a90e0e236aa))
+* **state:** log in again when Voicemeeter silently drops the session ([d670f67](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/d670f67e15ada76251a297ddacbc8c1e0bab491b))
+* **state:** reconnect when a parameter or level poller faults ([017e941](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/017e9419c4f21f587f7232a4659a0b40f415e4be))
+* stop login/logout thrash when Voicemeeter is not running ([d2ae411](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/d2ae411a76ee9b0a7fe02c481cbfc03fdfd86e57))
+
+### Performance Improvements
+
+* **actions:** coalesce Raw Command and Raw Adjustment redraws ([7b5f007](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/7b5f00767b8badfb78f01e3679c76048b50bd6ec))
+* **actions:** release Raw targets no button has drawn for 30 seconds ([60262d0](https://github.com/furtiveloki/Loupedeck-plugin-VoiceMeeter/commit/60262d04fd14e0546e27b41d550b021f765fca3f))
+
 ## [4.2.0](https://github.com/XeroxDev/Loupedeck-plugin-VoiceMeeter/compare/v4.1.0...v4.2.0) (2026-07-05)
 
 ### Features
