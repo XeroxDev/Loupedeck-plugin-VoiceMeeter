@@ -26,6 +26,7 @@ internal sealed class OnDemandTargets
     private Boolean _ready;
     private Boolean _loaded;
 
+    /// <summary>Wires the targets to the state manager and the SDK; nothing is registered until it is used.</summary>
     /// <param name="register">Registers the parameter's target; false if the parameter is unknown.</param>
     /// <param name="subscribe">Subscribes to the parameter's changes (invokes the callback right away).</param>
     /// <param name="redraw">Asks the SDK to redraw one parameter.</param>

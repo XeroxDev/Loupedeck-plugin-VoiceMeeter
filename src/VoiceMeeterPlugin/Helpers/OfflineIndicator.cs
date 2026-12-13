@@ -19,6 +19,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
         private Boolean _offline;
         private Boolean _disposed;
 
+        /// <summary>Starts the delay at once: the plugin is not connected yet when it is created.</summary>
         /// <param name="onChanged">Called, outside any lock, whenever <see cref="IsOffline"/> changes.</param>
         /// <param name="delay">How long Voicemeeter must be unreachable; <see cref="DefaultDelay"/> if null.</param>
         /// <param name="timeProvider">The clock; the system clock if null.</param>

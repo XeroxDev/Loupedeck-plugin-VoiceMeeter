@@ -28,6 +28,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Helpers
         private readonly ITimer _sweepTimer;
         private Boolean _disposed;
 
+        /// <summary>Starts the sweep timer that releases targets no button has drawn for <see cref="IdleTimeout"/>.</summary>
         /// <param name="unregister">Removes a target from the state manager.</param>
         /// <param name="redrawAll">Asks the SDK to redraw all of the action's buttons.</param>
         /// <param name="timeProvider">The clock and sweep timer; the system clock if null.</param>
