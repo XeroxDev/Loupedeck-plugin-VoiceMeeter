@@ -93,6 +93,10 @@ dotnet build src/VoiceMeeterPlugin/VoiceMeeterPlugin.csproj
 
 Output goes to `bin/Debug/` (or `bin/Release/`) at the repository root. `Directory.Build.props` resolves these paths from its own location, so building the project directly works the same as building the solution.
 
+Both the plugin and the test project treat warnings as errors, so a new compiler warning fails the build. The test project also runs the .NET analysers (`latest-recommended`) and code style checks.
+
+To build without pointing Logi Plugin Service at your output, as CI does, pass a scratch folder for the `.link` file: `dotnet build src/VoiceMeeterPlugin.sln "-p:PluginDir=<scratch-dir>/pluginlink/"`.
+
 ### Post-build
 
 The build:

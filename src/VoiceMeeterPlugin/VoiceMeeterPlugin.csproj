@@ -8,6 +8,8 @@
 
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
+    <!-- Keep the build at zero warnings: a new one fails it, locally and in CI -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
