@@ -8,6 +8,9 @@ public class TargetRegistryTests
 {
     private static readonly TimeSpan JustUnderIdle = TimeSpan.FromSeconds(29);
 
+    // The sweep runs every IdleTimeout, so an idle target is released within two of them.
+    private static readonly TimeSpan ReleaseWindow = TargetRegistry<String>.IdleTimeout * 2;
+
     private readonly ManualTimeProvider _time = new();
     private readonly List<String> _unregistered = [];
     private Int32 _redraws;
@@ -40,7 +43,7 @@ public class TargetRegistryTests
         targets.Touch("a");
         targets.SetSubscription("a", subscription);
 
-        this._time.Advance(TargetRegistry<String>.IdleTimeout + TimeSpan.FromSeconds(1));
+        this._time.Advance(ReleaseWindow);
 
         Assert.True(subscription.Disposed);
         Assert.Equal(["a"], this._unregistered);
@@ -66,10 +69,11 @@ public class TargetRegistryTests
     {
         using var targets = this.Create();
         targets.Touch("idle");
-        this._time.Advance(JustUnderIdle);
+        this._time.Advance(TimeSpan.FromSeconds(45));
         targets.Touch("busy");
 
-        this._time.Advance(TimeSpan.FromSeconds(2));
+        // The sweep at 60 s: "idle" was last drawn 60 s ago, "busy" 15 s ago.
+        this._time.Advance(TimeSpan.FromSeconds(15));
 
         Assert.Equal(["idle"], this._unregistered);
     }
@@ -79,7 +83,7 @@ public class TargetRegistryTests
     {
         using var targets = this.Create();
         targets.Touch("a");
-        this._time.Advance(TargetRegistry<String>.IdleTimeout + TimeSpan.FromSeconds(1));
+        this._time.Advance(ReleaseWindow);
 
         Assert.True(targets.Touch("a"));
     }
@@ -101,7 +105,7 @@ public class TargetRegistryTests
     {
         using var targets = this.Create();
         targets.Touch("a");
-        this._time.Advance(TargetRegistry<String>.IdleTimeout + TimeSpan.FromSeconds(1));
+        this._time.Advance(ReleaseWindow);
         var late = new FakeSubscription();
 
         targets.SetSubscription("a", late);
@@ -131,7 +135,7 @@ public class TargetRegistryTests
         using var targets = this.Create(_ => throw new InvalidOperationException("state manager failed"));
         targets.Touch("a");
 
-        var ex = Record.Exception(() => this._time.Advance(TargetRegistry<String>.IdleTimeout + TimeSpan.FromSeconds(1)));
+        var ex = Record.Exception(() => this._time.Advance(ReleaseWindow));
 
         Assert.Null(ex);
     }

@@ -1,12 +1,12 @@
 namespace Loupedeck.VoiceMeeterPlugin.Tests;
 
 /// <summary>
-/// A clock the test moves by hand. Timers it creates never fire on their own: <see cref="Advance"/> moves the
-/// clock and then runs every timer callback once, as a timer due in that time would.
+/// A clock the test moves by hand. Timers it creates only fire inside <see cref="Advance"/>, once for each time
+/// they fall due in the span it moves over.
 /// </summary>
 internal sealed class ManualTimeProvider : TimeProvider
 {
-    private readonly List<TimerCallback> _callbacks = [];
+    private readonly List<ManualTimer> _timers = [];
     private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow() => this._now;
@@ -14,37 +14,52 @@ internal sealed class ManualTimeProvider : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, Object state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new ManualTimer(this, () => callback(state));
-        this._callbacks.Add(timer.Fire);
+        timer.Change(dueTime, period);
+        this._timers.Add(timer);
         return timer;
     }
 
     public void Advance(TimeSpan by)
     {
-        this._now += by;
-        foreach (var callback in this._callbacks.ToList())
+        var end = this._now + by;
+        while (true)
         {
-            callback(null);
+            var next = this._timers.Where(t => t.Due <= end).OrderBy(t => t.Due).FirstOrDefault();
+            if (next == null)
+            {
+                break;
+            }
+
+            this._now = next.Due.Value;
+            next.Fire();
         }
+
+        this._now = end;
     }
 
-    private sealed class ManualTimer(ManualTimeProvider owner, Action fire) : ITimer
+    private sealed class ManualTimer(ManualTimeProvider owner, Action callback) : ITimer
     {
-        private Boolean _disposed;
+        private TimeSpan _period;
 
-        public void Fire(Object _)
+        public DateTimeOffset? Due { get; private set; }
+
+        public void Fire()
         {
-            if (!this._disposed)
-            {
-                fire();
-            }
+            this.Due = this._period > TimeSpan.Zero && this._period != Timeout.InfiniteTimeSpan ? this.Due + this._period : null;
+            callback();
         }
 
-        public Boolean Change(TimeSpan dueTime, TimeSpan period) => !this._disposed;
+        public Boolean Change(TimeSpan dueTime, TimeSpan period)
+        {
+            this._period = period;
+            this.Due = dueTime == Timeout.InfiniteTimeSpan ? null : owner._now + dueTime;
+            return true;
+        }
 
         public void Dispose()
         {
-            this._disposed = true;
-            owner._callbacks.Remove(this.Fire);
+            this.Due = null;
+            owner._timers.Remove(this);
         }
 
         public ValueTask DisposeAsync()
