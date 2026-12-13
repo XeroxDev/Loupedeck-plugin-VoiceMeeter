@@ -46,6 +46,8 @@ You can also join [my Discord server](https://x.xeroxdev.de/s/discord)
 3. Add Actions to Loupedeck
 4. Have fun controlling your voicemeeter
 
+If Voicemeeter isn't running, or the plugin can't reach it for more than a few seconds, the buttons show a dashed "VM offline" image until it's back.
+
 ### 5.1 Finding channel actions
 
 Per-channel actions (mute, gain, routing, …) are grouped in the action list by channel, using the names shown in VoiceMeeter:

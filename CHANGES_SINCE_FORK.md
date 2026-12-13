@@ -115,6 +115,8 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
   - slow Level Display redraws, with a 5-minute heartbeat.
 - `SendError` no longer throws into its callers when reporting status fails.
 - `VoiceMeeterService.StartService` now blocks until started, and plugin unload stops the service before logging out.
+- **"VM offline" placeholder** (from upstream 5.0.0). Once Voicemeeter has been unreachable for 3 s, counted from a disconnect or from plugin start, every button shows a dashed "VM offline" image instead of its last state or a blank button. Upstream shows it as soon as the connection drops; the delay keeps the last state on the buttons during the short drops the fork reconnects from in a second or two (`OfflineIndicator`).
+- **Raw actions redraw less** (from upstream 5.0.0). A Raw Command or Raw Adjustment redraw repaints all of that action's buttons, so changes are collapsed into at most one redraw every 75 ms (`RedrawCoalescer`). Raw targets that no button has drawn for 30 s, such as previews from typing in the action editor, are released and no longer polled (`TargetRegistry`).
 
 ---
 
@@ -136,6 +138,9 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
 | `LevelMeterRenderer` | dB-scaled stereo meter drawing, with the bar maths kept separate from drawing. |
 | `AdjustmentLimits` | Named ranges for gain, EQ, knob and pan. |
 | `RateLimitedLog` | Rate-limited error and warning logging. |
+| `OfflineIndicator` | When buttons show the "VM offline" placeholder: after 3 s without a connection. |
+| `RedrawCoalescer` | At most one redraw per 75 ms for Raw Command and Raw Adjustment (upstream). |
+| `TargetRegistry` | Tracks Raw Command and Raw Adjustment targets and releases those idle for 30 s (upstream). |
 | `VoiceMeeterConfiguration` | Per-edition strip and bus counts, including `TotalBusCount`. |
 
 ### Base classes and actions
@@ -166,6 +171,7 @@ Upstream v4.2.0 replaced the per-action polling with a shared `VoiceMeeterStateM
 
 ## 6. Build, packaging and tooling
 
+- **Automated tests.** `tests/VoiceMeeterPlugin.Tests` (xunit.v3) compiles the plugin's SDK-free sources directly and covers `RawScript`, `OfflineIndicator`, `RedrawCoalescer` and `TargetRegistry`, with a fake clock and Rx's virtual-time scheduler. CI runs it on every push and pull request.
 - **`.link` file uses an absolute path**, so the Logi Plugin Service finds the build output regardless of how the build was started. `Directory.Build.props` resolves `bin/` and `obj/` from the props file's own directory instead of `$(SolutionDir)`, and the plugin directory is created if missing.
 - **Packaging script** `scripts/build-package-verify.ps1` (upstream) builds Release, packs it into `artifacts/VoiceMeeterPlugin-<version>.lplug4` and verifies it.
 - `.lplug4` packages are no longer tracked in git; they are written to the ignored `artifacts/` folder.
@@ -217,10 +223,10 @@ On 2026-12-12 the fork was synced with upstream's 17 commits after 4.2.0 (up to 
 | Upstream commit | What it does | In the fork |
 |---|---|---|
 | `9da63ba` | Serializes Remote API calls, refuses them while logged out, 512-char string buffer | Ported, including the fork's `GetVoicemeeterType` call. |
-| `1610045` | Dial jump when the scale factor isn't 1; per-button tracking; redraw coalescing | Dial fix and per-button tracking for Raw Command and Raw Adjustment ported. `RedrawCoalescer`, `TargetRegistry` and `PerfCounters` not ported. |
+| `1610045` | Dial jump when the scale factor isn't 1; per-button tracking; redraw coalescing | Dial fix and per-button tracking for Raw Command and Raw Adjustment ported, then `RedrawCoalescer` and `TargetRegistry`, with an injectable scheduler and clock for tests. `PerfCounters` not ported (upstream removed it again in `d168ade`). |
 | `cfcd914` | Log out on process exit and after a failed login | Process-exit logout ported. Not ported: logging out when Voicemeeter isn't running, because the fork keeps that session open on purpose. |
 | `948f1c9`, `cc3e162`, `7abbedf` | Startup race, thread-safe action setup, register the 210 built-in targets on first use | Ported together (`OnDemandTargets`). |
-| `d168ade` | Image sizing, "VM offline" placeholder, process-watching reconnect loop | Raw Adjustment sizing ported (Level Display already did it). Not ported: the offline placeholder (a feature) and the reconnect loop (conflicts with the fork's backoff and kept-open session). |
+| `d168ade` | Image sizing, "VM offline" placeholder, process-watching reconnect loop | Raw Adjustment sizing ported (Level Display already did it). Offline placeholder ported, shown after 3 s offline rather than at once. Not ported: the reconnect loop (conflicts with the fork's backoff and kept-open session). |
 | `11adc36` | Hand out copies of cached images | Already in the fork (`CachedSnapshot.GetOrRenderImage`). |
 | `e91a401`, `82416dc`, `78d8b38` | Raw Command script state and quoted commas | Ported (`RawScript`). Script buttons now follow upstream's rule: on while Voicemeeter matches the script. |
 | `01c01f3` | Log in again when Voicemeeter silently drops the session | Ported (`FrozenLevelsDetector`, 1 s health check). |
