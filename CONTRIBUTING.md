@@ -46,7 +46,7 @@ Read [AGENTS.md](AGENTS.md). It's written for AI assistants but applies to every
 
 Every pull request runs **Build and test**: a Release build with warnings as errors, the tests, a NuGet vulnerability check, and a packed, verified `.lplug4` you can download from the run's artifacts and install to try the change on a device. **Secret scan** runs gitleaks over the whole history, and **CodeQL** scans the code and workflows.
 
-Pull requests are squash-merged, so your commits don't need to be signed.
+Pull requests are squash-merged, so your commits don't need to be signed. The one exception is the maintainer's upstream sync PRs, which are merged with a merge commit (see "Branch strategy" in [AGENTS.md](AGENTS.md)).
 
 ## AI assistants
 
