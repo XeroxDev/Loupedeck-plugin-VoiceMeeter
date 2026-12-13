@@ -853,6 +853,35 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
+        /// <summary>Stops polling a Raw Command target no button uses any more. Its subscriptions must be disposed first.</summary>
+        public void UnregisterRawCommandTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawCommandSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        /// <summary>Stops polling a Raw Adjustment target no button uses any more. Its subscriptions must be disposed first.</summary>
+        public void UnregisterRawAdjustmentTarget(String key)
+        {
+            lock (this._gate)
+            {
+                this._rawAdjustmentSnapshots.Remove(key);
+                this.RemoveEmptyCallbacks(key);
+            }
+        }
+
+        // Called under _gate, which also guards every callback list.
+        private void RemoveEmptyCallbacks(String key)
+        {
+            if (this._callbacks.TryGetValue(key, out var callbacks) && callbacks.Count == 0)
+            {
+                this._callbacks.Remove(key);
+            }
+        }
+
         public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32[] channelNumbers, SKColor backgroundColor, SKColor? barColor, SKColor nameColor)
         {
             Boolean changed;

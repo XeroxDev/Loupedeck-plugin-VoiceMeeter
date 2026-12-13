@@ -36,11 +36,9 @@ public class RawAdjustment : ActionEditorAdjustment
 {
     private VoiceMeeterService VmService { get; }
 
-    // One action instance serves every Raw Adjustment on the device, so subscriptions are kept per binding
-    // StateKey. A binding whose button was edited or removed keeps its subscription until unload; it only costs
-    // an occasional extra redraw.
-    private readonly Dictionary<String, IDisposable> _subscriptions = new(StringComparer.Ordinal);
-    private readonly Object _subscriptionLock = new();
+    // One action instance serves every Raw Adjustment on the device, so each binding (by StateKey) is a target of
+    // its own. Targets no button has drawn for 30 s (edited, removed or abandoned editor previews) are released.
+    private TargetRegistry<Object> _targets;
 
     // Redrawing repaints every Raw Adjustment button, so a burst of changes is collapsed into one redraw.
     private RedrawCoalescer _redraw;
@@ -80,20 +78,16 @@ public class RawAdjustment : ActionEditorAdjustment
     protected override Boolean OnLoad()
     {
         this._redraw = new RedrawCoalescer(() => this.AdjustmentValueChanged());
+        this._targets = new TargetRegistry<Object>(
+            key => this.VmService.StateManager.UnregisterRawAdjustmentTarget(key),
+            () => this._redraw?.Request());
         return base.OnLoad();
     }
 
     protected override Boolean OnUnload()
     {
-        lock (this._subscriptionLock)
-        {
-            foreach (var subscription in this._subscriptions.Values)
-            {
-                subscription?.Dispose();
-            }
-
-            this._subscriptions.Clear();
-        }
+        this._targets?.Dispose();
+        this._targets = null;
 
         this._redraw?.Dispose();
         this._redraw = null;
@@ -155,24 +149,15 @@ public class RawAdjustment : ActionEditorAdjustment
 
     private void EnsureRegistered(VoiceMeeterStateManager.RawAdjustmentBinding binding)
     {
-        lock (this._subscriptionLock)
+        // Touch() reserves the key before Subscribe(), which calls back straight away.
+        var targets = this._targets;
+        if (targets == null || !targets.Touch(binding.StateKey))
         {
-            if (this._subscriptions.ContainsKey(binding.StateKey))
-            {
-                return;
-            }
-
-            // Reserve the key first: Subscribe() calls back straight away, and that calls into the SDK.
-            this._subscriptions[binding.StateKey] = null;
+            return;
         }
 
         this.VmService.StateManager.RegisterRawAdjustmentTarget(binding);
-        var subscription = this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request());
-
-        lock (this._subscriptionLock)
-        {
-            this._subscriptions[binding.StateKey] = subscription;
-        }
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this._redraw?.Request()));
     }
 
     private static Tuple<String, String, Single, Int32, Int32, SKColor, SKColor> GetParameters(ActionEditorActionParameters actionParameters)

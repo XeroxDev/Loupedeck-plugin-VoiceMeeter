@@ -34,12 +34,10 @@ public class RawCommand : MultistateActionEditorCommand
 {
     private VoiceMeeterService VmService { get; }
 
-    // One action instance serves every Raw Command on the device, so each binding (by StateKey) keeps its own
-    // subscription and the action parameters of its button, which SetCurrentState needs. A binding whose button
-    // was edited or removed keeps its subscription until unload; it only costs an occasional extra redraw.
-    private readonly Dictionary<String, IDisposable> _subscriptions = new(StringComparer.Ordinal);
-    private readonly Dictionary<String, ActionEditorActionParameters> _actionParameters = new(StringComparer.Ordinal);
-    private readonly Object _subscriptionLock = new();
+    // One action instance serves every Raw Command on the device, so each binding (by StateKey) is a target of its
+    // own, tagged with the action parameters of its button, which SetCurrentState needs. Targets no button has
+    // drawn for 30 s (edited, removed or abandoned editor previews) are released.
+    private TargetRegistry<ActionEditorActionParameters> _targets;
 
     // Redrawing repaints every Raw Command button, so a burst of changes is collapsed into one redraw.
     private RedrawCoalescer _redraw;
@@ -71,21 +69,16 @@ public class RawCommand : MultistateActionEditorCommand
     protected override Boolean OnLoad()
     {
         this._redraw = new RedrawCoalescer(() => this.ActionImageChanged());
+        this._targets = new TargetRegistry<ActionEditorActionParameters>(
+            key => this.VmService.StateManager.UnregisterRawCommandTarget(key),
+            () => this._redraw?.Request());
         return base.OnLoad();
     }
 
     protected override Boolean OnUnload()
     {
-        lock (this._subscriptionLock)
-        {
-            foreach (var subscription in this._subscriptions.Values)
-            {
-                subscription?.Dispose();
-            }
-
-            this._subscriptions.Clear();
-            this._actionParameters.Clear();
-        }
+        this._targets?.Dispose();
+        this._targets = null;
 
         this._redraw?.Dispose();
         this._redraw = null;
@@ -185,35 +178,20 @@ public class RawCommand : MultistateActionEditorCommand
 
     private void EnsureRegistered(VoiceMeeterStateManager.RawCommandBinding binding, ActionEditorActionParameters actionParameters)
     {
-        lock (this._subscriptionLock)
+        // Touch() reserves the key before Subscribe(), which calls back straight away and needs the tag.
+        var targets = this._targets;
+        if (targets == null || !targets.Touch(binding.StateKey, actionParameters))
         {
-            this._actionParameters[binding.StateKey] = actionParameters;
-            if (this._subscriptions.ContainsKey(binding.StateKey))
-            {
-                return;
-            }
-
-            // Reserve the key first: Subscribe() calls back straight away, and that calls into the SDK.
-            this._subscriptions[binding.StateKey] = null;
+            return;
         }
 
         this.VmService.StateManager.RegisterRawCommandTarget(binding);
-        var subscription = this.VmService.StateManager.Subscribe(binding, () => this.OnStateChanged(binding));
-
-        lock (this._subscriptionLock)
-        {
-            this._subscriptions[binding.StateKey] = subscription;
-        }
+        targets.SetSubscription(binding.StateKey, this.VmService.StateManager.Subscribe(binding, () => this.OnStateChanged(binding)));
     }
 
     private void OnStateChanged(VoiceMeeterStateManager.RawCommandBinding binding)
     {
-        ActionEditorActionParameters actionParameters;
-        lock (this._subscriptionLock)
-        {
-            this._actionParameters.TryGetValue(binding.StateKey, out actionParameters);
-        }
-
+        var actionParameters = this._targets?.GetTag(binding.StateKey);
         if (actionParameters != null)
         {
             var state = this.VmService.StateManager.GetRawCommandState(binding);
