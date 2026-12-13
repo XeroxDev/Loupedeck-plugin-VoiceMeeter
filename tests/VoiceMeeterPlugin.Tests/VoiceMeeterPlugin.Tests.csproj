@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Loupedeck.VoiceMeeterPlugin.Tests</RootNamespace>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <PluginApiDir Condition="$(OS) == 'Windows_NT'">C:\Program Files\Logi\LogiPluginService\</PluginApiDir>
+    <PluginApiDir Condition="$(OS) != 'Windows_NT'">/Applications/Utilities/LogiPluginService.app/Contents/MonoBundle/</PluginApiDir>
+  </PropertyGroup>
+
+  <!--
+    Plugin sources are compiled in directly rather than via ProjectReference: building the plugin project runs
+    its PostBuild, which points Logi Plugin Service at the build output and reloads the plugin. Link only files
+    whose logic is free of the SDK's UI types (actions, drawing and the Voicemeeter Remote API stay out).
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\src\VoiceMeeterPlugin\Library\Voicemeeter\RawScript.cs" Link="Plugin\Library\Voicemeeter\RawScript.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+
+</Project>

@@ -45,14 +45,20 @@ jobs:
           New-Item -ItemType Directory -Force $linkDir | Out-Null
           dotnet build src/VoiceMeeterPlugin.sln -c Release "-p:PluginDir=$linkDir"
 
+      # The test project isn't in the solution: it compiles the plugin's SDK-free sources itself
+      - name: Test
+        run: dotnet test --project tests/VoiceMeeterPlugin.Tests -c Release
+
       # Fails on any NuGet package, direct or transitive, with a published advisory (OWASP A06)
       - name: Check for vulnerable packages
         shell: pwsh
         run: |
-          $report = dotnet list src/VoiceMeeterPlugin.sln package --vulnerable --include-transitive 2>&1 | Out-String
-          if ($LASTEXITCODE) { Write-Host $report; throw "dotnet list package failed" }
-          Write-Host $report
-          if ($report -match 'has the following vulnerable packages') { throw "Vulnerable NuGet packages found (see above)" }
+          foreach ($project in 'src/VoiceMeeterPlugin.sln', 'tests/VoiceMeeterPlugin.Tests') {
+            $report = dotnet list $project package --vulnerable --include-transitive 2>&1 | Out-String
+            if ($LASTEXITCODE) { Write-Host $report; throw "dotnet list package failed for $project" }
+            Write-Host $report
+            if ($report -match 'has the following vulnerable packages') { throw "Vulnerable NuGet packages found in $project (see above)" }
+          }
 
       - name: Check PluginApi.dll isn't in the plugin output
         shell: pwsh
