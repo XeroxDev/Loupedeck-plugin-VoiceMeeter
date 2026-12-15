@@ -8,7 +8,7 @@
     {
         public BusGainAdjustment() : base(true, true, false, -60, 12) =>
             this.CreateCommands(
-                VoiceMeeterHelper.GetHardwareInputCount() + VoiceMeeterHelper.GetVirtualInputCount(),
+                VoiceMeeterHelper.GetBusCount(),
                 "Gain",
                 0
             ).ConfigureAwait(false);
