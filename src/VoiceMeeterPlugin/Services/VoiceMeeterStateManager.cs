@@ -773,6 +773,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
         public void RegisterBooleanTarget(String key, Boolean isStrip, Boolean isMultiAction, String command, Int32 offset, Int32 mainIndex, Int32 actionIndex, String displayName, SKColor activeColor, SKColor inactiveColor)
         {
+            var changed = false;
             lock (this._gate)
             {
                 this._booleanDefinitions[key] = new BooleanDefinition
@@ -787,13 +788,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     ActiveColor = activeColor,
                     InactiveColor = inactiveColor,
                 };
+                changed = this.RefreshBooleanTarget(key);
             }
 
-            this.RefreshBooleanTarget(key);
+            this.NotifyIfChanged(key, changed);
         }
 
         public void RegisterAdjustmentTarget(String key, Boolean isStrip, String command, Int32 offset, Int32 channelIndex, String displayName, Int32 minValue, Int32 maxValue, Int32 scaleFactor)
         {
+            var changed = false;
             lock (this._gate)
             {
                 this._adjustmentDefinitions[key] = new AdjustmentDefinition
@@ -807,15 +810,17 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     MaxValue = maxValue,
                     ScaleFactor = scaleFactor,
                 };
+                changed = this.RefreshAdjustmentTarget(key);
             }
 
-            this.RefreshAdjustmentTarget(key);
+            this.NotifyIfChanged(key, changed);
         }
 
         // The raw/level keys encode the full button configuration, so an existing key means an identical
         // target is already registered: keep its snapshot (state + rendered images) instead of replacing it.
         public void RegisterRawCommandTarget(String key, String name, String api, SKColor onColor, SKColor offColor)
         {
+            var changed = false;
             lock (this._gate)
             {
                 if (this._rawCommandSnapshots.ContainsKey(key))
@@ -831,13 +836,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     OnColor = onColor,
                     OffColor = offColor,
                 };
+                changed = this.RefreshRawCommandTarget(key);
             }
 
-            this.RefreshRawCommandTarget(key);
+            this.NotifyIfChanged(key, changed);
         }
 
         public void RegisterRawAdjustmentTarget(String key, String name, String api, Single steps, Int32 minValue, Int32 maxValue, SKColor backgroundColor, SKColor foregroundColor)
         {
+            var changed = false;
             lock (this._gate)
             {
                 if (this._rawAdjustmentSnapshots.ContainsKey(key))
@@ -856,13 +863,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                     BackgroundColor = backgroundColor,
                     ForegroundColor = foregroundColor,
                 };
+                changed = this.RefreshRawAdjustmentTarget(key);
             }
 
-            this.RefreshRawAdjustmentTarget(key);
+            this.NotifyIfChanged(key, changed);
         }
 
         public void RegisterLevelTarget(String key, String name, LevelType levelType, Int32 channelNumber, SKColor backgroundColor, SKColor foregroundColor)
         {
+            var changed = false;
             lock (this._gate)
             {
                 if (this._levelSnapshots.ContainsKey(key))
@@ -882,9 +891,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                 // The level timer only ticks for channels it knows about.
                 this._levels?.AddChannel(new Levels.Channel { LevelType = levelType, ChannelNumber = channelNumber });
+                changed = this.RefreshLevelTarget(key);
             }
 
-            this.RefreshLevelTarget(key);
+            this.NotifyIfChanged(key, changed);
         }
 
         public void UnregisterRawCommandTarget(String key)
@@ -1404,7 +1414,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 {
                     foreach (var key in this._booleanDefinitions.Keys.ToArray())
                     {
-                        if (this.RefreshBooleanTarget(key, false))
+                        if (this.RefreshBooleanTarget(key))
                         {
                             changedKeys.Add(key);
                         }
@@ -1412,7 +1422,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                     foreach (var key in this._adjustmentDefinitions.Keys.ToArray())
                     {
-                        if (this.RefreshAdjustmentTarget(key, false))
+                        if (this.RefreshAdjustmentTarget(key))
                         {
                             changedKeys.Add(key);
                         }
@@ -1420,7 +1430,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                     foreach (var key in this._rawCommandSnapshots.Keys.ToArray())
                     {
-                        if (this.RefreshRawCommandTarget(key, false))
+                        if (this.RefreshRawCommandTarget(key))
                         {
                             changedKeys.Add(key);
                         }
@@ -1428,7 +1438,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
                     foreach (var key in this._rawAdjustmentSnapshots.Keys.ToArray())
                     {
-                        if (this.RefreshRawAdjustmentTarget(key, false))
+                        if (this.RefreshRawAdjustmentTarget(key))
                         {
                             changedKeys.Add(key);
                         }
@@ -1461,7 +1471,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
                 {
                     foreach (var key in this._levelSnapshots.Keys.ToArray())
                     {
-                        if (this.RefreshLevelTarget(key, false))
+                        if (this.RefreshLevelTarget(key))
                         {
                             changedKeys.Add(key);
                         }
@@ -1479,7 +1489,7 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             }
         }
 
-        private Boolean RefreshBooleanTarget(String key, Boolean notify = true)
+        private Boolean RefreshBooleanTarget(String key)
         {
             if (!this._connected)
             {
@@ -1513,15 +1523,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             snapshot.Image = null;
             this._booleanSnapshots[key] = snapshot;
 
-            if (notify)
-            {
-                this.NotifyChanged(key);
-            }
-
             return true;
         }
 
-        private Boolean RefreshAdjustmentTarget(String key, Boolean notify = true)
+        private Boolean RefreshAdjustmentTarget(String key)
         {
             if (!this._connected)
             {
@@ -1566,15 +1571,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             snapshot.Image = null;
             this._adjustmentSnapshots[key] = snapshot;
 
-            if (notify)
-            {
-                this.NotifyChanged(key);
-            }
-
             return true;
         }
 
-        private Boolean RefreshRawCommandTarget(String key, Boolean notify = true)
+        private Boolean RefreshRawCommandTarget(String key)
         {
             if (!this._connected)
             {
@@ -1599,15 +1599,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             snapshot.IsOn = value;
             snapshot.Image = null;
 
-            if (notify)
-            {
-                this.NotifyChanged(key);
-            }
-
             return true;
         }
 
-        private Boolean RefreshRawAdjustmentTarget(String key, Boolean notify = true)
+        private Boolean RefreshRawAdjustmentTarget(String key)
         {
             if (!this._connected)
             {
@@ -1631,15 +1626,10 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
 
             snapshot.Image = null;
 
-            if (notify)
-            {
-                this.NotifyChanged(key);
-            }
-
             return true;
         }
 
-        private Boolean RefreshLevelTarget(String key, Boolean notify = true)
+        private Boolean RefreshLevelTarget(String key)
         {
             if (!this._connected)
             {
@@ -1662,12 +1652,15 @@ namespace Loupedeck.VoiceMeeterPlugin.Services
             snapshot.Value = value;
             snapshot.Image = null;
 
-            if (notify)
+            return true;
+        }
+
+        private void NotifyIfChanged(String key, Boolean changed)
+        {
+            if (changed)
             {
                 this.NotifyChanged(key);
             }
-
-            return true;
         }
 
         private void NotifyChanged(String key)
