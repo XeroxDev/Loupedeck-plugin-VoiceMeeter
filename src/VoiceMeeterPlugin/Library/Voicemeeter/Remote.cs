@@ -334,6 +334,24 @@
         }
 
         private static void SendError(ErrorCode errorCode = ErrorCode.None)
-            => ClientApplication?.Plugin.SetStatus(PluginStatus.Error, errorCode);
+        {
+            // Reporting an error must never throw into the caller (a refresh drops the session when it throws,
+            // and a level or parameter poll tick has no handler at all). SetStatus throws for ErrorCode.None,
+            // which the generic error and unknown-result paths pass.
+            var plugin = ClientApplication?.Plugin;
+            if (plugin == null)
+            {
+                return;
+            }
+
+            try
+            {
+                plugin.SetStatus(PluginStatus.Error, errorCode);
+            }
+            catch (Exception ex)
+            {
+                PluginLog.Verbose(ex, $"VM status: failed to report error {errorCode}");
+            }
+        }
     }
 }
