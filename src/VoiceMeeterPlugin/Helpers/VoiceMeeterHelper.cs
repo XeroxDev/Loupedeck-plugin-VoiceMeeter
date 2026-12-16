@@ -24,6 +24,16 @@
             };
         }
 
+        public static Int32 GetBusCount()
+        {
+            var version = Remote.Version;
+            return version switch
+            {
+                RunVoicemeeterParam.VoicemeeterPotato => 8,
+                _ => 5
+            };
+        }
+
         public static Int32 GetMasterSectionCount()
         {
             var version = Remote.Version;
